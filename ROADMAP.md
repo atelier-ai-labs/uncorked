@@ -1,6 +1,6 @@
 # Uncorked roadmap 🍷
 
-**Last reviewed:** 2026-11-26. This file follows the Atelier AI Labs roadmap standard (v1.0).
+**Last reviewed:** 2026-11-30. This file follows the Atelier AI Labs roadmap standard (v1.0).
 
 ## Vision
 
@@ -24,26 +24,25 @@ by default, a Corky that can take actions for me, and a real Android app. How it
   through a confirmed database function, and per-person AI rate limits enforced in the database.
 - Standalone Android preview `.apk` (EAS build) and `expo-updates` over-the-air updates on the `preview`
   channel shipped and verified on Pixel on 2026-11-26.
+- The Golden U-Chalice app icon, splash screen and in-app brand mark shipped on 2026-11-28 (#18).
 - Next major objective: not decided yet. Nothing below is approved work until it's marked `planned`.
 
 ## Roadmap
 
-Everything here came from the earlier roadmap's feature list. None of it had an order or "done when" checks,
-so it's all `idea` for now. Mark an item `planned` (and add **Done when**) to approve it.
+Items marked `planned` are approved work, `done` items have shipped, and `blocked` items wait on what their
+**Depends on** names. Anything not ready for approval lives in Future ideas below.
 
 ### Social & friends ("Tasting Circle")
 
 #### UNC-005 — Corky multi-palate pairing
 
-- **Status:** planned
+- **Status:** blocked
 - **Priority:** P3
 - **Goal:** Ask Corky "Jake and Sarah are coming over for pasta night—which bottle on my rack matches
   everyone's palate?" and get an answer from your bottles on hand and your friends' ratings.
 
 **Requirements:**
 - A `get_friends_palates` tool that cross-references `bottles_on_hand > 0` with friends' rating profiles.
-
-**Depends on:** UNC-001
 
 **Done when:**
 - Asking Corky for a bottle for named friends answers from bottles on hand that suit everyone's ratings.
