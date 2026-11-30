@@ -50,9 +50,9 @@ jobs:
 
       - name: Token (Verre Agent app)
         id: app
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.VERRE_AGENT_APP_ID }}
+          client-id: ${{ vars.VERRE_AGENT_CLIENT_ID }}
           private-key: ${{ secrets.VERRE_AGENT_APP_KEY }}
 
       - uses: actions/checkout@v4
