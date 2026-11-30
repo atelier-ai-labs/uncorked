@@ -203,14 +203,14 @@ jobs:
       MODEL: ${{ inputs.model }}
     steps:
       # Pull requests opened with the built-in token don't trigger CI (GitHub's rule against loops). With the
-      # Verre Agent app set up (repo variable VERRE_AGENT_APP_ID + secret VERRE_AGENT_APP_KEY), the push and the
+      # Verre Agent app set up (repo variable VERRE_AGENT_CLIENT_ID + secret VERRE_AGENT_APP_KEY), the push and the
       # pull request come from the app instead, so the project's tests run on the agent's work.
       - name: Token for the push (Verre Agent app, when set up)
         id: app
-        if: ${{ vars.VERRE_AGENT_APP_ID != '' }}
-        uses: actions/create-github-app-token@v1
+        if: ${{ vars.VERRE_AGENT_CLIENT_ID != '' }}
+        uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.VERRE_AGENT_APP_ID }}
+          client-id: ${{ vars.VERRE_AGENT_CLIENT_ID }}
           private-key: ${{ secrets.VERRE_AGENT_APP_KEY }}
 
       - uses: actions/checkout@v4
