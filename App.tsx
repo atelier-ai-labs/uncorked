@@ -22,6 +22,7 @@ import { WineLog, WineLogStatus, WineType } from './src/types/database';
 import { AuthScreen } from './src/components/AuthScreen';
 import { CorkyChatDrawer } from './src/components/CorkyChatDrawer';
 import { ScanBottleModal } from './src/components/ScanBottleModal';
+import { ScanMenuModal } from './src/components/ScanMenuModal';
 import { UncorkTastingModal } from './src/components/UncorkTastingModal';
 import { WineDetailModal } from './src/components/WineDetailModal';
 
@@ -67,6 +68,7 @@ export default function App() {
 
   const [scanModalOpen, setScanModalOpen] = useState(false);
   const [corkyDrawerOpen, setCorkyDrawerOpen] = useState(false);
+  const [menuModalOpen, setMenuModalOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState<WineLog | null>(null);
   const [uncorkLog, setUncorkLog] = useState<WineLog | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<number | null>(null);
@@ -560,6 +562,14 @@ export default function App() {
         </Pressable>
 
         <Pressable
+          style={styles.fab}
+          onPress={() => setMenuModalOpen(true)}
+        >
+          <Text style={styles.fabIcon}>🍽️</Text>
+          <Text style={styles.fabText}>Wine List</Text>
+        </Pressable>
+
+        <Pressable
           style={styles.corkyFab}
           onPress={() => setCorkyDrawerOpen(true)}
         >
@@ -580,6 +590,11 @@ export default function App() {
         }
         onClose={() => setScanModalOpen(false)}
         onSaved={fetchCellarLogs}
+      />
+
+      <ScanMenuModal
+        visible={menuModalOpen}
+        onClose={() => setMenuModalOpen(false)}
       />
 
       <CorkyChatDrawer
