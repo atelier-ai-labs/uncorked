@@ -5,6 +5,9 @@
 #   agent:   the AI edits a checkout with a READ-ONLY token and no push credentials. Its only output is a patch.
 #   publish: no AI. It applies the patch, refuses workflow changes, pushes one branch (agent/...) and opens one
 #            pull request. It never merges and never deploys.
+# A fix round (input fix = 1) works on the existing PR instead: it starts from the agent branch, the brief is the
+# reviewer's blocking findings, and publish pushes one more commit to that branch (no new PR). Verre starts one
+# automatically when the reviewer says a PR has a blocking problem, at most twice per work order.
 # So the AI never holds a token that could push, merge or deploy, whatever the repository's settings are.
 name: Verre agent
 run-name: "Verre agent · ${{ inputs.ref }} · work order #${{ inputs.order_id }}"
@@ -19,6 +22,7 @@ on:
       agent: { description: "claude or gemini", required: true }
       model: { description: "Model for the agent", required: true }
       brief: { description: "The work order (base64)", required: true }
+      fix: { description: "1 for a fix round on the existing PR", required: false, default: "" }
 
 permissions: {}   # each job asks for only what it needs
 
@@ -41,6 +45,7 @@ jobs:
       AGENT: ${{ inputs.agent }}
       MODEL: ${{ inputs.model }}
       BRIEF: ${{ inputs.brief }}
+      FIX: ${{ inputs.fix }}
     steps:
       - name: Check the inputs
         run: |
@@ -50,10 +55,11 @@ jobs:
           [[ "$BASE" =~ ^[A-Za-z0-9._/-]+$ && "$BASE" != agent/* ]] || { echo "::error::bad base branch"; exit 1; }
           [[ "$AGENT" == claude || "$AGENT" == gemini ]] || { echo "::error::unknown agent"; exit 1; }
           [[ "$MODEL" =~ ^[a-z0-9.-]+$ ]] || { echo "::error::bad model name"; exit 1; }
+          [[ -z "$FIX" || "$FIX" == 1 ]] || { echo "::error::fix must be empty or 1"; exit 1; }
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.base }}
+          ref: ${{ inputs.fix == '1' && inputs.branch || inputs.base }}   # a fix round builds on the PR
           persist-credentials: false   # the agent's checkout can't push anywhere
 
       # The project's own set-up and checks live in the repository: .verre/setup.sh installs its dependencies
@@ -77,7 +83,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/verre"
           printf '%s' "$BRIEF" | base64 -d > "$RUNNER_TEMP/verre/work-order.md"
-          git switch -c "$BRANCH"
+          git switch -C "$BRANCH"
           eof="VERRE_$(openssl rand -hex 12)"
           {
             echo "text<<$eof"
@@ -201,6 +207,7 @@ jobs:
       BASE: ${{ inputs.base }}
       AGENT: ${{ inputs.agent }}
       MODEL: ${{ inputs.model }}
+      FIX: ${{ inputs.fix }}
     steps:
       # Pull requests opened with the built-in token don't trigger CI (GitHub's rule against loops). With the
       # Verre Agent app set up (repo variable VERRE_AGENT_CLIENT_ID + secret VERRE_AGENT_APP_KEY), the push and the
@@ -215,7 +222,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.base }}
+          ref: ${{ inputs.fix == '1' && inputs.branch || inputs.base }}
           persist-credentials: false
 
       - uses: actions/download-artifact@v4
@@ -228,15 +235,35 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
         run: |
           w="$RUNNER_TEMP/verre"
-          git switch -c "$BRANCH"
+          git switch -C "$BRANCH"
           git apply --index "$w/changes.patch"
           if git diff --cached --name-only | grep -qE '^(\.github/workflows|\.verre)/'; then
             echo "::error::The patch changes workflow or .verre files, which isn't allowed. Nothing was pushed."; exit 1
           fi
           git config user.name "Verre agent"
           git config user.email "verre-agent@users.noreply.github.com"
-          git commit -q -m "$ITEM: work order #$ORDER_ID ($AGENT, $MODEL)"
+          if [[ "$FIX" == 1 ]]; then msg="$ITEM: fix round for work order #$ORDER_ID ($AGENT, $MODEL)"
+          else msg="$ITEM: work order #$ORDER_ID ($AGENT, $MODEL)"; fi
+          git commit -q -m "$msg"
+          # Never forced: a fix round adds a commit on top of the PR's branch.
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          if [[ "$FIX" == 1 ]]; then
+            {
+              echo "### 🔧 Fix round by **$AGENT** ($MODEL)"
+              echo
+              cat "$w/summary.md"
+              echo
+              case "$(cat "$w/checks.status" 2>/dev/null || echo none)" in
+                0) echo "✅ \`.verre/checks.sh\` passed after the fix." ;;
+                none) echo "This repository has no \`.verre/checks.sh\`, so only its CI checks the fix." ;;
+                *) echo "❌ \`.verre/checks.sh\` failed after the fix. The end of its output:"
+                   echo; echo '```'; tail -n 40 "$w/checks.log"; echo '```' ;;
+              esac
+            } > "$w/fix.md"
+            pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number -q '.[0].number')"
+            [[ -z "$pr" ]] || gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -F body=@"$w/fix.md" > /dev/null
+            exit 0
+          fi
           title="$(head -n 1 "$w/work-order.md" | sed 's/^# Work order: //')"
           {
             echo "Work order #$ORDER_ID from Verre, done by **$AGENT** ($MODEL). Review it before merging: Verre and its agents never merge."
