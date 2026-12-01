@@ -113,7 +113,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-010 — Restaurant wine menu scanner
 
-- **Status:** planned
+- **Status:** done
 - **Priority:** P3
 - **Goal:** Photograph a restaurant wine list, and Corky highlights the top 3 best-value matches for your taste
   and meal.
