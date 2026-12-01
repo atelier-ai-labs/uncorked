@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -16,7 +20,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../lib/supabase';
-import { getBottomInset } from '../lib/safeArea';
+import { getBottomInset, getTopInset } from '../lib/safeArea';
 import { compressBottlePhoto, CompressedPhoto } from '../lib/wineVision';
 import { findMentionedLogs } from '../lib/corkyBottleMatch';
 import {
@@ -80,9 +84,20 @@ export function CorkyChatDrawer({
     null
   );
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [pickerError, setPickerError] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+
   const listRef = useRef<FlatList<CorkyMessage>>(null);
+  const loadedUserIdRef = useRef<string | null>(null);
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+  const loadSeqRef = useRef(0);
+  const chatEpochRef = useRef(0);
+  const sendingRef = useRef(false);
+  const isNearBottomRef = useRef(true);
 
   useEffect(() => {
     const showEvent =
@@ -102,33 +117,119 @@ export function CorkyChatDrawer({
   }, []);
 
   useEffect(() => {
-    if (visible && userId) {
+    loadSeqRef.current += 1;
+    chatEpochRef.current += 1;
+    loadedUserIdRef.current = null;
+    sendingRef.current = false;
+    isNearBottomRef.current = true;
+    setMessages([]);
+    setActionStatuses({});
+    setInput('');
+    setAttachedPhoto(null);
+    setThinking(false);
+    setClearing(false);
+    setHistoryError(null);
+    setPickerError(null);
+  }, [userId]);
+
+  useEffect(() => {
+    if (visible && userId && loadedUserIdRef.current !== userId) {
       loadConversation();
     }
   }, [visible, userId]);
 
   const loadConversation = async () => {
+    if (!userId) return;
+    const seq = ++loadSeqRef.current;
+    const targetUserId = userId;
     setLoadingHistory(true);
+    setHistoryError(null);
     try {
       const { data, error } = await supabase
         .from('corky_messages')
         .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: true })
+        .eq('user_id', targetUserId)
+        .order('created_at', { ascending: false })
         .limit(60);
 
-      if (!error && data) {
-        setMessages(data as CorkyMessage[]);
+      if (seq !== loadSeqRef.current || userIdRef.current !== targetUserId) {
+        return;
       }
+
+      if (error) {
+        setHistoryError(
+          error.message || 'Could not load your Corky conversation.'
+        );
+        return;
+      }
+
+      loadedUserIdRef.current = targetUserId;
+      const chronological = [...(data || [])].reverse() as CorkyMessage[];
+      setMessages(chronological);
+    } catch (err) {
+      if (seq !== loadSeqRef.current || userIdRef.current !== targetUserId) {
+        return;
+      }
+      setHistoryError(
+        err instanceof Error
+          ? err.message
+          : 'Network error while loading Corky history.'
+      );
     } finally {
-      setLoadingHistory(false);
+      if (seq === loadSeqRef.current && userIdRef.current === targetUserId) {
+        setLoadingHistory(false);
+      }
     }
   };
 
-  const handleClearChat = async () => {
-    setMessages([]);
-    setActionStatuses({});
-    await supabase.from('corky_messages').delete().eq('user_id', userId);
+  const executeClearChat = async () => {
+    if (thinking || clearing || sendingRef.current) return;
+    const targetUserId = userId;
+    setClearing(true);
+    try {
+      const { error } = await supabase
+        .from('corky_messages')
+        .delete()
+        .eq('user_id', targetUserId);
+
+      if (error) {
+        Alert.alert(
+          'Could Not Clear Chat',
+          error.message || 'Please check your connection and try again.'
+        );
+        return;
+      }
+
+      if (userIdRef.current !== targetUserId) return;
+      chatEpochRef.current += 1;
+      loadedUserIdRef.current = targetUserId;
+      setMessages([]);
+      setActionStatuses({});
+      setHistoryError(null);
+    } catch (err) {
+      Alert.alert(
+        'Could Not Clear Chat',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const handleClearChat = () => {
+    if (thinking || clearing || sendingRef.current) return;
+    Alert.alert(
+      'Clear Chat History?',
+      'This will permanently delete your conversation with Corky.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear Chat',
+          style: 'destructive',
+          onPress: executeClearChat,
+        },
+      ]
+    );
   };
 
   const handleConfirmAction = async (action: CorkyProposedAction) => {
@@ -148,11 +249,31 @@ export function CorkyChatDrawer({
   };
 
   const handleAttachPhoto = async (useCamera: boolean) => {
+    if (thinking || sendingRef.current) return;
+    setPickerError(null);
     try {
       const perm = useCamera
         ? await ImagePicker.requestCameraPermissionsAsync()
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return;
+
+      if (!perm.granted) {
+        const msg = useCamera
+          ? 'Camera permission is required to take a bottle photo.'
+          : 'Photo library permission is required to choose a bottle photo.';
+        setPickerError(msg);
+        if (perm.canAskAgain === false) {
+          Alert.alert('Permission Required', msg, [
+            { text: 'Not Now', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                Linking.openSettings().catch(() => {});
+              },
+            },
+          ]);
+        }
+        return;
+      }
 
       const res = useCamera
         ? await ImagePicker.launchCameraAsync({
@@ -168,18 +289,29 @@ export function CorkyChatDrawer({
         const compressed = await compressBottlePhoto(res.assets[0].uri);
         setAttachedPhoto(compressed);
       }
-    } catch {
-      // ignore picker errors
+    } catch (err) {
+      setPickerError(
+        err instanceof Error
+          ? err.message
+          : 'Could not attach photo. Please try again.'
+      );
     }
   };
 
   const sendMessage = async (customText?: string) => {
     const textToSend = (customText ?? input).trim();
-    if ((!textToSend && !attachedPhoto) || thinking) return;
+    if ((!textToSend && !attachedPhoto) || thinking || sendingRef.current) {
+      return;
+    }
+
+    sendingRef.current = true;
+    const epoch = chatEpochRef.current;
+    const reqUserId = userId;
 
     const photoToSend = attachedPhoto;
     setInput('');
     setAttachedPhoto(null);
+    setPickerError(null);
 
     const optimisticUserMsg: CorkyMessage = {
       id: `temp-user-${Date.now()}`,
@@ -190,8 +322,10 @@ export function CorkyChatDrawer({
     };
 
     const updatedHistory = [...messages, optimisticUserMsg];
+    isNearBottomRef.current = true;
     setMessages(updatedHistory);
     setThinking(true);
+    setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
 
     try {
       const { data, error } = await supabase.functions.invoke('corky-agent', {
@@ -208,9 +342,39 @@ export function CorkyChatDrawer({
         },
       });
 
+      if (chatEpochRef.current !== epoch || userIdRef.current !== reqUserId) {
+        return;
+      }
+
       if (error || data?.error) {
+        let serverErrorMsg: string | undefined;
+        const errContext = (
+          error as { context?: { clone?: () => Response; json: () => Promise<unknown> } } | null
+        )?.context;
+        if (errContext && typeof errContext.json === 'function') {
+          try {
+            const target =
+              typeof errContext.clone === 'function'
+                ? errContext.clone()
+                : errContext;
+            const errBody = (await target.json()) as { error?: unknown } | null;
+            if (typeof errBody?.error === 'string' && errBody.error.trim()) {
+              serverErrorMsg = errBody.error.trim();
+            }
+          } catch {
+            // Non-JSON or already-consumed error body; fall back to error.message
+          }
+        }
+
+        if (chatEpochRef.current !== epoch || userIdRef.current !== reqUserId) {
+          return;
+        }
+
         const errText =
-          data?.error || error?.message || 'Corky could not respond right now.';
+          data?.error ||
+          serverErrorMsg ||
+          error?.message ||
+          'Corky could not respond right now.';
         setMessages((prev) => [
           ...prev,
           {
@@ -237,6 +401,9 @@ export function CorkyChatDrawer({
 
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
+      if (chatEpochRef.current !== epoch || userIdRef.current !== reqUserId) {
+        return;
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -251,8 +418,17 @@ export function CorkyChatDrawer({
         },
       ]);
     } finally {
-      setThinking(false);
+      sendingRef.current = false;
+      if (chatEpochRef.current === epoch && userIdRef.current === reqUserId) {
+        setThinking(false);
+      }
     }
+  };
+
+  const handleListScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    isNearBottomRef.current =
+      contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
   };
 
   return (
@@ -262,8 +438,17 @@ export function CorkyChatDrawer({
       transparent
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
-        <KeyboardAvoidingView style={styles.drawer} behavior="padding">
+      <View style={[styles.backdrop, { paddingTop: getTopInset() + 12 }]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close Corky chat"
+        />
+        <KeyboardAvoidingView
+          style={styles.drawer}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           {/* Drawer Handle & Header */}
           <View style={styles.drawerHeader}>
             <View style={styles.titleRow}>
@@ -280,11 +465,30 @@ export function CorkyChatDrawer({
 
             <View style={styles.headerActions}>
               {messages.length > 0 && (
-                <Pressable onPress={handleClearChat} style={styles.clearButton}>
-                  <Text style={styles.clearButtonText}>Clear</Text>
+                <Pressable
+                  onPress={handleClearChat}
+                  disabled={thinking || clearing}
+                  hitSlop={8}
+                  style={[
+                    styles.clearButton,
+                    (thinking || clearing) && { opacity: 0.45 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear chat history"
+                  accessibilityState={{ disabled: thinking || clearing }}
+                >
+                  <Text style={styles.clearButtonText}>
+                    {clearing ? 'Clearing...' : 'Clear'}
+                  </Text>
                 </Pressable>
               )}
-              <Pressable onPress={onClose} style={styles.closeButton}>
+              <Pressable
+                onPress={onClose}
+                hitSlop={8}
+                style={styles.closeButton}
+                accessibilityRole="button"
+                accessibilityLabel="Done, close Corky chat"
+              >
                 <Text style={styles.closeButtonText}>Done</Text>
               </Pressable>
             </View>
@@ -295,14 +499,18 @@ export function CorkyChatDrawer({
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.quickPromptsScroll}
             >
               {QUICK_PROMPTS.map((item, idx) => (
                 <Pressable
                   key={idx}
-                  style={styles.quickChip}
+                  style={[styles.quickChip, thinking && { opacity: 0.5 }]}
                   onPress={() => sendMessage(item.prompt)}
                   disabled={thinking}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ disabled: thinking }}
                 >
                   <Text style={styles.quickChipText}>{item.label}</Text>
                 </Pressable>
@@ -320,23 +528,47 @@ export function CorkyChatDrawer({
               ref={listRef}
               data={messages}
               keyExtractor={(item) => String(item.id)}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               contentContainerStyle={styles.messagesContent}
-              onContentSizeChange={() =>
-                listRef.current?.scrollToEnd({ animated: true })
+              onScroll={handleListScroll}
+              scrollEventThrottle={100}
+              onContentSizeChange={() => {
+                if (isNearBottomRef.current) {
+                  listRef.current?.scrollToEnd({ animated: true });
+                }
+              }}
+              ListHeaderComponent={
+                historyError ? (
+                  <View style={styles.historyErrorBanner}>
+                    <Text style={styles.historyErrorText}>{historyError}</Text>
+                    <Pressable
+                      onPress={loadConversation}
+                      hitSlop={8}
+                      style={styles.retryButton}
+                      accessibilityRole="button"
+                      accessibilityLabel="Retry loading chat history"
+                    >
+                      <Text style={styles.retryButtonText}>Retry</Text>
+                    </Pressable>
+                  </View>
+                ) : undefined
               }
               ListEmptyComponent={
-                <View style={styles.welcomeCard}>
-                  <Text style={styles.welcomeTitle}>
-                    Hey there! I’m Corky 🍷
-                  </Text>
-                  <Text style={styles.welcomeBody}>
-                    I have direct access to your Uncorked cellar, ratings, and
-                    tasting notes. Ask me what bottle to open for dinner, tell
-                    me when you finish a bottle (or snap the empty label) to log
-                    it, add a wine to your wishlist, or update your bottle
-                    count!
-                  </Text>
-                </View>
+                !historyError ? (
+                  <View style={styles.welcomeCard}>
+                    <Text style={styles.welcomeTitle}>
+                      Hey there! I’m Corky 🍷
+                    </Text>
+                    <Text style={styles.welcomeBody}>
+                      I have direct access to your Uncorked cellar, ratings, and
+                      tasting notes. Ask me what bottle to open for dinner, tell
+                      me when you finish a bottle (or snap the empty label) to
+                      log it, add a wine to your wishlist, or update your bottle
+                      count!
+                    </Text>
+                  </View>
+                ) : undefined
               }
               renderItem={({ item }) => {
                 const isUser = item.role === 'user';
@@ -359,7 +591,7 @@ export function CorkyChatDrawer({
                 const mentioned = isUser
                   ? []
                   : findMentionedLogs(item.content, logs).filter(
-                      (l) => !actionLogIds.has(l.id)
+                      (l) => l.wines && !actionLogIds.has(l.id)
                     );
                 return (
                   <View
@@ -404,35 +636,42 @@ export function CorkyChatDrawer({
                       />
                     ))}
 
-                    {mentioned.map((log) => (
-                      <Pressable
-                        key={log.id}
-                        style={styles.bottleCard}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${log.wines.producer} ${log.wines.name}`}
-                        onPress={() => onOpenBottle(log)}
-                      >
-                        <Text style={styles.bottleCardEmoji}>🍾</Text>
-                        <View style={styles.bottleCardBody}>
-                          <Text style={styles.bottleCardTitle} numberOfLines={1}>
-                            {log.wines.producer} {log.wines.name}
-                            {log.wines.vintage ? ` ${log.wines.vintage}` : ''}
-                          </Text>
-                          <Text style={styles.bottleCardMeta} numberOfLines={1}>
-                            {[
-                              log.wines.wine_type,
-                              log.wines.region,
-                              (log.bottles_on_hand ?? 0) > 0
-                                ? `${log.bottles_on_hand} on hand`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' • ')}
-                          </Text>
-                        </View>
-                        <Text style={styles.bottleCardChevron}>›</Text>
-                      </Pressable>
-                    ))}
+                    {mentioned.map((log) => {
+                      const w = log.wines;
+                      if (!w) return null;
+                      return (
+                        <Pressable
+                          key={log.id}
+                          style={styles.bottleCard}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${w.producer} ${w.name}`}
+                          onPress={() => onOpenBottle(log)}
+                        >
+                          <Text style={styles.bottleCardEmoji}>🍾</Text>
+                          <View style={styles.bottleCardBody}>
+                            <Text
+                              style={styles.bottleCardTitle}
+                              numberOfLines={1}
+                            >
+                              {w.producer} {w.name}
+                              {w.vintage ? ` ${w.vintage}` : ''}
+                            </Text>
+                            <Text style={styles.bottleCardMeta} numberOfLines={1}>
+                              {[
+                                w.wine_type,
+                                w.region,
+                                (log.bottles_on_hand ?? 0) > 0
+                                  ? `${log.bottles_on_hand} on hand`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' • ')}
+                            </Text>
+                          </View>
+                          <Text style={styles.bottleCardChevron}>›</Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 );
               }}
@@ -448,6 +687,20 @@ export function CorkyChatDrawer({
             </View>
           )}
 
+          {pickerError && (
+            <View style={styles.pickerErrorBar}>
+              <Text style={styles.pickerErrorText}>{pickerError}</Text>
+              <Pressable
+                onPress={() => setPickerError(null)}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss photo error"
+              >
+                <Text style={styles.removeAttachment}>✕</Text>
+              </Pressable>
+            </View>
+          )}
+
           {/* Attached Photo Preview */}
           {attachedPhoto && (
             <View style={styles.attachmentBar}>
@@ -458,7 +711,12 @@ export function CorkyChatDrawer({
               <Text style={styles.attachmentLabel}>
                 Wine photo attached for Corky to inspect
               </Text>
-              <Pressable onPress={() => setAttachedPhoto(null)}>
+              <Pressable
+                onPress={() => setAttachedPhoto(null)}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel="Remove attached photo"
+              >
                 <Text style={styles.removeAttachment}>✕</Text>
               </Pressable>
             </View>
@@ -476,16 +734,24 @@ export function CorkyChatDrawer({
             ]}
           >
             <Pressable
-              style={styles.iconButton}
+              style={[styles.iconButton, thinking && { opacity: 0.45 }]}
               onPress={() => handleAttachPhoto(true)}
               disabled={thinking}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Take bottle photo with camera"
+              accessibilityState={{ disabled: thinking }}
             >
               <Text style={styles.iconButtonEmoji}>📷</Text>
             </Pressable>
             <Pressable
-              style={styles.iconButton}
+              style={[styles.iconButton, thinking && { opacity: 0.45 }]}
               onPress={() => handleAttachPhoto(false)}
               disabled={thinking}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Choose bottle photo from library"
+              accessibilityState={{ disabled: thinking }}
             >
               <Text style={styles.iconButtonEmoji}>🖼️</Text>
             </Pressable>
@@ -509,6 +775,11 @@ export function CorkyChatDrawer({
               ]}
               onPress={() => sendMessage()}
               disabled={(!input.trim() && !attachedPhoto) || thinking}
+              accessibilityRole="button"
+              accessibilityLabel="Send message to Corky"
+              accessibilityState={{
+                disabled: (!input.trim() && !attachedPhoto) || thinking,
+              }}
             >
               <Text style={styles.sendButtonText}>Send</Text>
             </Pressable>
@@ -527,6 +798,7 @@ const styles = StyleSheet.create({
   },
   drawer: {
     height: '86%',
+    maxHeight: '100%',
     backgroundColor: '#140B0E',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -748,6 +1020,52 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  historyErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: 'rgba(220, 62, 72, 0.16)',
+    borderWidth: 1,
+    borderColor: '#DC3E48',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  historyErrorText: {
+    flex: 1,
+    color: '#FFD9DC',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  retryButton: {
+    backgroundColor: '#9E2A3A',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  retryButtonText: {
+    color: '#FFF8F5',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pickerErrorBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(220, 62, 72, 0.16)',
+    borderTopWidth: 1,
+    borderTopColor: '#DC3E48',
+  },
+  pickerErrorText: {
+    flex: 1,
+    color: '#FFD9DC',
+    fontSize: 12,
+    lineHeight: 16,
+  },
   attachmentBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -785,8 +1103,8 @@ const styles = StyleSheet.create({
     borderTopColor: '#2E1820',
   },
   iconButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: 12,
     backgroundColor: '#28151D',
     alignItems: 'center',
@@ -795,10 +1113,11 @@ const styles = StyleSheet.create({
     borderColor: '#3D222B',
   },
   iconButtonEmoji: {
-    fontSize: 16,
+    fontSize: 17,
   },
   textInput: {
     flex: 1,
+    minHeight: 44,
     backgroundColor: '#12090C',
     borderRadius: 14,
     paddingHorizontal: 12,
@@ -811,6 +1130,8 @@ const styles = StyleSheet.create({
   },
   sendButton: {
     backgroundColor: '#E5A93C',
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 14,

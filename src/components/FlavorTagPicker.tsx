@@ -119,7 +119,13 @@ export function FlavorTagPicker({
             {selected.length}/{maxTags} selected
           </Text>
           {selected.length > 0 && (
-            <Pressable onPress={() => onChange([])}>
+            <Pressable
+              onPress={() => onChange([])}
+              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+              style={styles.clearButton}
+              accessibilityRole="button"
+              accessibilityLabel="Clear selected flavor tags"
+            >
               <Text style={styles.clearText}>Clear</Text>
             </Pressable>
           )}
@@ -132,6 +138,7 @@ export function FlavorTagPicker({
           <View style={styles.chipsRow}>
             {dedupedSuggested.map((tag) => {
               const active = isSelected(tag);
+              const limitReached = !active && selected.length >= maxTags;
               return (
                 <Pressable
                   key={`sug-${tag}`}
@@ -141,6 +148,10 @@ export function FlavorTagPicker({
                     active && styles.chipActive,
                   ]}
                   onPress={() => toggleTag(tag)}
+                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={tag}
+                  accessibilityState={{ selected: active, disabled: limitReached }}
                 >
                   <Text
                     style={[
@@ -164,11 +175,16 @@ export function FlavorTagPicker({
           <View style={styles.chipsRow}>
             {group.tags.map((tag) => {
               const active = isSelected(tag);
+              const limitReached = !active && selected.length >= maxTags;
               return (
                 <Pressable
                   key={tag}
                   style={[styles.chip, active && styles.chipActive]}
                   onPress={() => toggleTag(tag)}
+                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={tag}
+                  accessibilityState={{ selected: active, disabled: limitReached }}
                 >
                   <Text
                     style={[
@@ -218,6 +234,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
+  clearButton: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
   clearText: {
     color: '#E5A93C',
     fontSize: 11,
@@ -242,8 +262,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#140B0E',
     borderWidth: 1,
     borderColor: '#382028',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
     borderRadius: 16,
   },
   suggestedChip: {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -34,6 +34,7 @@ export function CorkyActionCard({
 }: CorkyActionCardProps) {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const confirmingRef = useRef(false);
 
   const title = formatBottleDisplayTitle(
     action.producer,
@@ -42,7 +43,8 @@ export function CorkyActionCard({
   );
 
   const handleConfirmPress = async () => {
-    if (saving || status !== 'pending') return;
+    if (confirmingRef.current || saving || status !== 'pending') return;
+    confirmingRef.current = true;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -54,6 +56,7 @@ export function CorkyActionCard({
           : 'Could not save this change right now.'
       );
     } finally {
+      confirmingRef.current = false;
       setSaving(false);
     }
   };
@@ -200,6 +203,7 @@ export function CorkyActionCard({
             disabled={saving}
             accessibilityRole="button"
             accessibilityLabel="Cancel"
+            accessibilityState={{ disabled: saving }}
           >
             <Text style={styles.cancelButtonText}>Cancel</Text>
           </Pressable>
@@ -209,6 +213,7 @@ export function CorkyActionCard({
             disabled={saving}
             accessibilityRole="button"
             accessibilityLabel="Confirm & Save"
+            accessibilityState={{ disabled: saving, busy: saving }}
           >
             {saving ? (
               <ActivityIndicator color="#FFF8F5" size="small" />
@@ -237,7 +242,8 @@ export function CorkyActionCard({
 const styles = StyleSheet.create({
   card: {
     marginTop: 8,
-    minWidth: 260,
+    minWidth: 220,
+    maxWidth: '100%',
     padding: 13,
     borderRadius: 16,
     backgroundColor: '#24131B',
@@ -364,6 +370,7 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     flex: 1,
+    minHeight: 48,
     paddingVertical: 10,
     borderRadius: 12,
     backgroundColor: '#1A0E12',
@@ -379,6 +386,7 @@ const styles = StyleSheet.create({
   },
   confirmButton: {
     flex: 1.5,
+    minHeight: 48,
     paddingVertical: 10,
     borderRadius: 12,
     backgroundColor: '#9E2A3A',
