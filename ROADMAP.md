@@ -75,7 +75,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-007 — Morning-after check-in
 
-- **Status:** planned
+- **Status:** canceled
 - **Priority:** P3
 - **Goal:** When Corky recommends a cellar bottle for dinner, it asks next session whether you opened it, with
   one-tap answers (🍾 Yep, score it! / Still on the rack).
