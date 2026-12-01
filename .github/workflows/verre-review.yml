@@ -1,7 +1,7 @@
 # Verre's reviewer. Copy to .github/workflows/verre-review.yml in a project repository, next to verre-agent.yml.
 # Set-up and the reasons behind each choice: docs/mission-control/AGENTS.md in atelier-hq ("The reviewer").
 #
-# Every pull request an agent opens (branch agent/...) gets a second pair of eyes before the owner looks at it:
+# Every pull request Gemini opens (branch agent/...) gets a second pair of eyes before the owner looks at it:
 # a fresh Claude session reads the work order, the diff and the code, and says whether each "Done when" is met
 # and what's wrong. New commits on the PR get a new review. It can also be started by hand for any PR.
 # Two jobs, the same split as the agent workflow:
@@ -28,10 +28,13 @@ concurrency:
 jobs:
   review:
     # Agents' PRs from this repository only (never forks), and not drafts. A run by hand reviews any PR.
+    # Cross-review: Claude's PRs are read by Gemini instead (atelier-hq's verre-review-local.yml, started by
+    # Verre), so this Claude reviewer takes Gemini's PRs. The publish step writes "done by **<agent>**".
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (startsWith(github.head_ref, 'agent/') && !github.event.pull_request.draft &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       !contains(github.event.pull_request.body, 'done by **claude**'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
