@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -41,6 +42,7 @@ export function WineDetailModal({
   );
   const [bottlesOnHand, setBottlesOnHand] = useState(log?.bottles_on_hand ?? 0);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (log) {
@@ -51,28 +53,51 @@ export function WineDetailModal({
           ? 'cellar'
           : 'tasted';
       setEditing(false);
+      setSaving(false);
+      setErrorMsg(null);
       setStatus(resolvedStatus);
       setRating(log.rating ?? null);
       setFlavorTags(log.flavor_tags ?? []);
       setNotes(log.tasting_notes ?? '');
       setPrice(log.price_paid != null ? String(log.price_paid) : '');
       setBottlesOnHand(log.bottles_on_hand ?? 0);
+    } else {
+      setEditing(false);
+      setSaving(false);
+      setErrorMsg(null);
     }
   }, [log]);
 
-  if (!log) return null;
-  const wine = log.wines;
+  const wine = log?.wines ?? null;
   const effectiveStatus: WineLogStatus =
-    log.status === 'wishlist'
+    log?.status === 'wishlist'
       ? 'wishlist'
-      : (log.bottles_on_hand ?? 0) > 0
+      : (log?.bottles_on_hand ?? 0) > 0
       ? 'cellar'
       : 'tasted';
 
   const handleUpdate = async () => {
+    if (!log || saving) return;
+    setErrorMsg(null);
+
+    const trimmedPrice = price.trim();
+    let parsedPrice: number | null = null;
+    if (trimmedPrice) {
+      if (!/^\d+(\.\d{1,2})?$/.test(trimmedPrice)) {
+        setErrorMsg(
+          'Price paid must be a valid non-negative amount (e.g. 28.00).'
+        );
+        return;
+      }
+      parsedPrice = Number(trimmedPrice);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 1000000) {
+        setErrorMsg('Price paid must be between $0 and $1,000,000.');
+        return;
+      }
+    }
+
     setSaving(true);
     try {
-      const parsedPrice = price.trim() ? parseFloat(price.trim()) : null;
       const nextBottles = status === 'cellar' ? Math.max(1, bottlesOnHand) : 0;
       const nextRating = status === 'wishlist' ? null : rating;
       const nextTags = status === 'wishlist' ? [] : flavorTags.slice(0, 20);
@@ -84,16 +109,25 @@ export function WineDetailModal({
           rating: nextRating,
           flavor_tags: nextTags,
           tasting_notes: notes.trim() || null,
-          price_paid: Number.isNaN(parsedPrice) ? null : parsedPrice,
+          price_paid: parsedPrice,
           bottles_on_hand: nextBottles,
           updated_at: new Date().toISOString(),
         })
         .eq('id', log.id);
 
-      if (!error) {
-        setEditing(false);
-        onUpdated();
+      if (error) {
+        setErrorMsg(error.message || 'Could not save changes. Please try again.');
+        return;
       }
+
+      setEditing(false);
+      onUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Network error while saving changes.'
+      );
     } finally {
       setSaving(false);
     }
@@ -103,6 +137,8 @@ export function WineDetailModal({
     nextStatus: WineLogStatus,
     nextCount: number
   ) => {
+    if (!log || saving) return;
+    setErrorMsg(null);
     setSaving(true);
     try {
       const { error } = await supabase
@@ -114,25 +150,83 @@ export function WineDetailModal({
         })
         .eq('id', log.id);
 
-      if (!error) {
-        onUpdated();
+      if (error) {
+        setErrorMsg(error.message || 'Could not update bottle stock.');
+        return;
       }
+
+      onUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Network error while updating bottle stock.'
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
+    if (!log || saving) return;
+    setErrorMsg(null);
     setSaving(true);
     try {
       const { error } = await supabase.from('wine_logs').delete().eq('id', log.id);
-      if (!error) {
-        onUpdated();
-        onClose();
+      if (error) {
+        const msg = error.message || 'Could not remove bottle from cellar.';
+        setErrorMsg(msg);
+        Alert.alert('Could Not Remove Bottle', msg);
+        return;
       }
+      onUpdated();
+      onClose();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Network error while removing bottle.';
+      setErrorMsg(msg);
+      Alert.alert('Could Not Remove Bottle', msg);
     } finally {
       setSaving(false);
     }
+  };
+
+  const confirmDelete = () => {
+    if (saving) return;
+    Alert.alert(
+      'Remove from Cellar?',
+      'This will permanently remove this bottle and its tasting log from your cellar.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: handleDelete },
+      ]
+    );
+  };
+
+  const handleRequestClose = () => {
+    if (saving) return;
+    if (editing) {
+      Alert.alert(
+        'Discard Unsaved Changes?',
+        'You have unsaved edits to this tasting log.',
+        [
+          { text: 'Keep Editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              setEditing(false);
+              setErrorMsg(null);
+              onClose();
+            },
+          },
+        ]
+      );
+      return;
+    }
+    onClose();
   };
 
   return (
@@ -140,410 +234,474 @@ export function WineDetailModal({
       visible={Boolean(log)}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      onRequestClose={handleRequestClose}
     >
       <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView style={styles.container} behavior="padding">
-          <View
-            style={[
-              styles.header,
-              {
-                paddingTop:
-                  Platform.OS === 'android' ? getTopInset() + 12 : 18,
-              },
-            ]}
+        {log && wine ? (
+          <KeyboardAvoidingView
+            style={styles.container}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <Pressable onPress={onClose}>
-              <Text style={styles.closeText}>Close</Text>
-            </Pressable>
-            <Text style={styles.headerTitle}>Bottle Profile</Text>
-            <Pressable
-              onPress={() => (editing ? handleUpdate() : setEditing(true))}
-              disabled={saving}
+            <View
+              style={[
+                styles.header,
+                {
+                  paddingTop:
+                    Platform.OS === 'android' ? getTopInset() + 12 : 18,
+                },
+              ]}
             >
-              <Text style={styles.editText}>
-                {editing ? (saving ? 'Saving...' : 'Save') : 'Edit'}
-              </Text>
-            </Pressable>
-          </View>
-
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[
-              styles.scrollContent,
-              { paddingBottom: getBottomInset() + 36 },
-            ]}
-          >
-          {log.photo_url && (
-            <Image source={{ uri: log.photo_url }} style={styles.heroImage} />
-          )}
-
-          <View style={styles.titleCard}>
-            <View style={styles.badgeRow}>
-              <Text style={styles.wineTypeBadge}>
-                {wine.wine_type.toUpperCase()}
-              </Text>
-              {wine.vintage && (
-                <Text style={styles.vintageBadge}>{wine.vintage}</Text>
-              )}
-              {wine.abv && <Text style={styles.abvBadge}>{wine.abv}% ABV</Text>}
+              <Pressable
+                onPress={handleRequestClose}
+                disabled={saving}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  editing ? 'Close and discard edits' : 'Close bottle profile'
+                }
+                accessibilityState={{ disabled: saving }}
+              >
+                <Text style={[styles.closeText, saving && { opacity: 0.4 }]}>
+                  Close
+                </Text>
+              </Pressable>
+              <Text style={styles.headerTitle}>Bottle Profile</Text>
+              <Pressable
+                onPress={() => {
+                  setErrorMsg(null);
+                  if (editing) {
+                    handleUpdate();
+                  } else {
+                    setEditing(true);
+                  }
+                }}
+                disabled={saving}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  editing ? 'Save bottle edits' : 'Edit bottle log'
+                }
+                accessibilityState={{ disabled: saving }}
+              >
+                <Text style={[styles.editText, saving && { opacity: 0.4 }]}>
+                  {editing ? (saving ? 'Saving...' : 'Save') : 'Edit'}
+                </Text>
+              </Pressable>
             </View>
 
-            <Text style={styles.producer}>{wine.producer}</Text>
-            <Text style={styles.wineName}>{wine.name}</Text>
-
-            {(wine.region || wine.country) && (
-              <Text style={styles.originText}>
-                📍 {[wine.sub_region, wine.region, wine.country]
-                  .filter(Boolean)
-                  .join(' • ')}
-              </Text>
-            )}
-
-            {wine.varietals?.length > 0 && (
-              <Text style={styles.varietalText}>
-                🍇 {wine.varietals.join(', ')}
-              </Text>
-            )}
-          </View>
-
-          {/* Quick Actions Strip */}
-          {!editing && (
-            <View style={styles.quickActionsRow}>
-              {effectiveStatus === 'wishlist' ? (
-                <Pressable
-                  style={[styles.quickActionPrimary, saving && { opacity: 0.6 }]}
-                  onPress={() => handleQuickInventoryUpdate('cellar', 1)}
-                  disabled={saving}
-                >
-                  <Text style={styles.quickActionPrimaryText}>
-                    🍾 Bought It — Move to Cellar
-                  </Text>
-                </Pressable>
-              ) : (log.bottles_on_hand ?? 0) > 0 ? (
-                <>
-                  <Pressable
-                    style={[
-                      styles.quickActionPrimary,
-                      { flex: 1.5 },
-                      saving && { opacity: 0.6 },
-                    ]}
-                    onPress={() => onUncorkRequest?.(log)}
-                    disabled={saving}
-                  >
-                    <Text style={styles.quickActionPrimaryText}>
-                      🍾 Uncork a Bottle
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    style={[
-                      styles.quickActionSecondary,
-                      { flex: 1 },
-                      saving && { opacity: 0.6 },
-                    ]}
-                    onPress={() =>
-                      handleQuickInventoryUpdate(
-                        'cellar',
-                        Math.min(1000, (log.bottles_on_hand ?? 0) + 1)
-                      )
-                    }
-                    disabled={saving}
-                  >
-                    <Text style={styles.quickActionSecondaryText}>
-                      +1 Bottle
-                    </Text>
-                  </Pressable>
-                </>
-              ) : (
-                <Pressable
-                  style={[
-                    styles.quickActionSecondary,
-                    saving && { opacity: 0.6 },
-                  ]}
-                  onPress={() => handleQuickInventoryUpdate('cellar', 1)}
-                  disabled={saving}
-                >
-                  <Text style={styles.quickActionSecondaryText}>
-                    +1 Restock to Cellar
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          )}
-
-          {/* Personal Tasting Log */}
-          <View style={styles.card}>
-            <View style={styles.cardTitleRow}>
-              <Text style={styles.cardTitle}>Your Tasting Log</Text>
-              {!editing && (
-                <View
-                  style={[
-                    styles.statusPill,
-                    effectiveStatus === 'cellar'
-                      ? styles.statusPillCellar
-                      : effectiveStatus === 'wishlist'
-                      ? styles.statusPillWishlist
-                      : styles.statusPillTasted,
-                  ]}
-                >
-                  <Text style={styles.statusPillText}>
-                    {effectiveStatus === 'cellar'
-                      ? 'IN CELLAR'
-                      : effectiveStatus === 'wishlist'
-                      ? 'WISHLIST'
-                      : 'TASTED'}
-                  </Text>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingBottom: getBottomInset() + 36 },
+              ]}
+            >
+              {errorMsg && (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{errorMsg}</Text>
                 </View>
               )}
-            </View>
 
-            {editing ? (
-              <View style={{ gap: 12 }}>
-                <View style={styles.modeSegmentedBar}>
-                  {(
-                    [
-                      { key: 'cellar', label: '🍾 In Cellar' },
-                      { key: 'tasted', label: '🍷 Tasted' },
-                      { key: 'wishlist', label: '🔖 Wishlist' },
-                    ] as { key: WineLogStatus; label: string }[]
-                  ).map((m) => {
-                    const active = status === m.key;
-                    return (
+              {log.photo_url && (
+                <Image source={{ uri: log.photo_url }} style={styles.heroImage} />
+              )}
+
+              <View style={styles.titleCard}>
+                <View style={styles.badgeRow}>
+                  <Text style={styles.wineTypeBadge}>
+                    {wine.wine_type.toUpperCase()}
+                  </Text>
+                  {wine.vintage && (
+                    <Text style={styles.vintageBadge}>{wine.vintage}</Text>
+                  )}
+                  {wine.abv && (
+                    <Text style={styles.abvBadge}>{wine.abv}% ABV</Text>
+                  )}
+                </View>
+
+                <Text style={styles.producer}>{wine.producer}</Text>
+                <Text style={styles.wineName}>{wine.name}</Text>
+
+                {(wine.region || wine.country) && (
+                  <Text style={styles.originText}>
+                    📍 {[wine.sub_region, wine.region, wine.country]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </Text>
+                )}
+
+                {(wine.varietals?.length ?? 0) > 0 && (
+                  <Text style={styles.varietalText}>
+                    🍇 {wine.varietals.join(', ')}
+                  </Text>
+                )}
+              </View>
+
+              {/* Quick Actions Strip */}
+              {!editing && (
+                <View style={styles.quickActionsRow}>
+                  {effectiveStatus === 'wishlist' ? (
+                    <Pressable
+                      style={[styles.quickActionPrimary, saving && { opacity: 0.6 }]}
+                      onPress={() => handleQuickInventoryUpdate('cellar', 1)}
+                      disabled={saving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Bought it, move to cellar"
+                      accessibilityState={{ disabled: saving }}
+                    >
+                      <Text style={styles.quickActionPrimaryText}>
+                        🍾 Bought It — Move to Cellar
+                      </Text>
+                    </Pressable>
+                  ) : (log.bottles_on_hand ?? 0) > 0 ? (
+                    <>
                       <Pressable
-                        key={m.key}
                         style={[
-                          styles.modeSegment,
-                          active && styles.modeSegmentActive,
+                          styles.quickActionPrimary,
+                          { flex: 1.5 },
+                          saving && { opacity: 0.6 },
                         ]}
-                        onPress={() => {
-                          setStatus(m.key);
-                          if (m.key === 'cellar') {
-                            setBottlesOnHand(Math.max(1, bottlesOnHand));
-                          } else {
-                            setBottlesOnHand(0);
-                          }
-                        }}
+                        onPress={() => onUncorkRequest?.(log)}
+                        disabled={saving}
+                        accessibilityRole="button"
+                        accessibilityLabel="Uncork a bottle"
+                        accessibilityState={{ disabled: saving }}
                       >
-                        <Text
-                          style={[
-                            styles.modeSegmentText,
-                            active && styles.modeSegmentTextActive,
-                          ]}
-                        >
-                          {m.label}
+                        <Text style={styles.quickActionPrimaryText}>
+                          🍾 Uncork a Bottle
                         </Text>
                       </Pressable>
-                    );
-                  })}
-                </View>
-
-                {status === 'cellar' && (
-                  <View style={styles.stepperRow}>
-                    <Text style={styles.label}>Bottles On Hand</Text>
-                    <View style={styles.stepperControls}>
                       <Pressable
-                        style={styles.stepperButton}
+                        style={[
+                          styles.quickActionSecondary,
+                          { flex: 1 },
+                          saving && { opacity: 0.6 },
+                        ]}
                         onPress={() =>
-                          setBottlesOnHand(Math.max(1, bottlesOnHand - 1))
+                          handleQuickInventoryUpdate(
+                            'cellar',
+                            Math.min(1000, (log.bottles_on_hand ?? 0) + 1)
+                          )
                         }
+                        disabled={saving}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add 1 bottle to cellar"
+                        accessibilityState={{ disabled: saving }}
                       >
-                        <Text style={styles.stepperButtonText}>− 1</Text>
+                        <Text style={styles.quickActionSecondaryText}>
+                          +1 Bottle
+                        </Text>
                       </Pressable>
-                      <Text style={styles.stepperValue}>{bottlesOnHand}</Text>
-                      <Pressable
-                        style={styles.stepperButton}
-                        onPress={() =>
-                          setBottlesOnHand(Math.min(1000, bottlesOnHand + 1))
-                        }
-                      >
-                        <Text style={styles.stepperButtonText}>+ 1</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                )}
-
-                {status !== 'wishlist' && (
-                  <>
-                    <StarRatingInput value={rating} onChange={setRating} />
-                    <FlavorTagPicker
-                      wineType={wine.wine_type}
-                      selected={flavorTags}
-                      suggested={wine.tasting_notes}
-                      onChange={setFlavorTags}
-                    />
-                  </>
-                )}
-
-                <View>
-                  <Text style={styles.label}>Price Paid ($)</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={price}
-                    onChangeText={setPrice}
-                    keyboardType="decimal-pad"
-                    placeholder="28.00"
-                    placeholderTextColor="#6E555C"
-                  />
+                    </>
+                  ) : (
+                    <Pressable
+                      style={[
+                        styles.quickActionSecondary,
+                        saving && { opacity: 0.6 },
+                      ]}
+                      onPress={() => handleQuickInventoryUpdate('cellar', 1)}
+                      disabled={saving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Restock 1 bottle to cellar"
+                      accessibilityState={{ disabled: saving }}
+                    >
+                      <Text style={styles.quickActionSecondaryText}>
+                        +1 Restock to Cellar
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
-                <View>
-                  <Text style={styles.label}>Your Tasting Notes</Text>
-                  <TextInput
-                    style={[styles.input, { minHeight: 80 }]}
-                    value={notes}
-                    onChangeText={setNotes}
-                    multiline
-                    placeholder="Add your thoughts..."
-                    placeholderTextColor="#6E555C"
-                  />
-                </View>
-              </View>
-            ) : (
-              <>
-                <View style={styles.ratingSummaryRow}>
-                  <View style={styles.bigRatingPill}>
-                    <Text style={styles.bigRatingStar}>★</Text>
-                    <Text style={styles.bigRatingValue}>
-                      {log.rating != null ? Number(log.rating).toFixed(1) : '—'}
-                    </Text>
-                    <Text style={styles.bigRatingMax}>/ 5.0</Text>
-                  </View>
+              )}
 
-                  {log.price_paid != null && (
-                    <View style={styles.metaBox}>
-                      <Text style={styles.metaLabel}>PRICE PAID</Text>
-                      <Text style={styles.metaValue}>
-                        ${Number(log.price_paid).toFixed(2)}
+              {/* Personal Tasting Log */}
+              <View style={styles.card}>
+                <View style={styles.cardTitleRow}>
+                  <Text style={styles.cardTitle}>Your Tasting Log</Text>
+                  {!editing && (
+                    <View
+                      style={[
+                        styles.statusPill,
+                        effectiveStatus === 'cellar'
+                          ? styles.statusPillCellar
+                          : effectiveStatus === 'wishlist'
+                          ? styles.statusPillWishlist
+                          : styles.statusPillTasted,
+                      ]}
+                    >
+                      <Text style={styles.statusPillText}>
+                        {effectiveStatus === 'cellar'
+                          ? 'IN CELLAR'
+                          : effectiveStatus === 'wishlist'
+                          ? 'WISHLIST'
+                          : 'TASTED'}
                       </Text>
                     </View>
                   )}
-
-                  <View style={styles.metaBox}>
-                    <Text style={styles.metaLabel}>IN CELLAR</Text>
-                    <Text style={styles.metaValue}>
-                      {log.bottles_on_hand ?? 0} on hand
-                    </Text>
-                  </View>
-
-                  <View style={styles.metaBox}>
-                    <Text style={styles.metaLabel}>LOGGED ON</Text>
-                    <Text style={styles.metaValue}>{log.drank_at}</Text>
-                  </View>
                 </View>
 
-                {log.flavor_tags && log.flavor_tags.length > 0 && (
+                {editing ? (
+                  <View style={{ gap: 12 }}>
+                    <View style={styles.modeSegmentedBar}>
+                      {(
+                        [
+                          { key: 'cellar', label: '🍾 In Cellar' },
+                          { key: 'tasted', label: '🍷 Tasted' },
+                          { key: 'wishlist', label: '🔖 Wishlist' },
+                        ] as { key: WineLogStatus; label: string }[]
+                      ).map((m) => {
+                        const active = status === m.key;
+                        return (
+                          <Pressable
+                            key={m.key}
+                            style={[
+                              styles.modeSegment,
+                              active && styles.modeSegmentActive,
+                            ]}
+                            onPress={() => {
+                              setStatus(m.key);
+                              if (m.key === 'cellar') {
+                                setBottlesOnHand(Math.max(1, bottlesOnHand));
+                              } else {
+                                setBottlesOnHand(0);
+                              }
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={m.label}
+                            accessibilityState={{ selected: active }}
+                          >
+                            <Text
+                              style={[
+                                styles.modeSegmentText,
+                                active && styles.modeSegmentTextActive,
+                              ]}
+                            >
+                              {m.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    {status === 'cellar' && (
+                      <View style={styles.stepperRow}>
+                        <Text style={styles.label}>Bottles On Hand</Text>
+                        <View style={styles.stepperControls}>
+                          <Pressable
+                            style={styles.stepperButton}
+                            onPress={() =>
+                              setBottlesOnHand(Math.max(1, bottlesOnHand - 1))
+                            }
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel="Decrease bottles on hand by 1"
+                          >
+                            <Text style={styles.stepperButtonText}>− 1</Text>
+                          </Pressable>
+                          <Text style={styles.stepperValue}>{bottlesOnHand}</Text>
+                          <Pressable
+                            style={styles.stepperButton}
+                            onPress={() =>
+                              setBottlesOnHand(Math.min(1000, bottlesOnHand + 1))
+                            }
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel="Increase bottles on hand by 1"
+                          >
+                            <Text style={styles.stepperButtonText}>+ 1</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    )}
+
+                    {status !== 'wishlist' && (
+                      <>
+                        <StarRatingInput value={rating} onChange={setRating} />
+                        <FlavorTagPicker
+                          wineType={wine.wine_type}
+                          selected={flavorTags}
+                          suggested={wine.tasting_notes}
+                          onChange={setFlavorTags}
+                        />
+                      </>
+                    )}
+
+                    <View>
+                      <Text style={styles.label}>Price Paid ($)</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={price}
+                        onChangeText={setPrice}
+                        keyboardType="decimal-pad"
+                        placeholder="28.00"
+                        placeholderTextColor="#6E555C"
+                      />
+                    </View>
+                    <View>
+                      <Text style={styles.label}>Your Tasting Notes</Text>
+                      <TextInput
+                        style={[styles.input, { minHeight: 80 }]}
+                        value={notes}
+                        onChangeText={setNotes}
+                        multiline
+                        placeholder="Add your thoughts..."
+                        placeholderTextColor="#6E555C"
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={styles.ratingSummaryRow}>
+                      <View style={styles.bigRatingPill}>
+                        <Text style={styles.bigRatingStar}>★</Text>
+                        <Text style={styles.bigRatingValue}>
+                          {log.rating != null
+                            ? Number(log.rating).toFixed(1)
+                            : '—'}
+                        </Text>
+                        <Text style={styles.bigRatingMax}>/ 5.0</Text>
+                      </View>
+
+                      {log.price_paid != null && (
+                        <View style={styles.metaBox}>
+                          <Text style={styles.metaLabel}>PRICE PAID</Text>
+                          <Text style={styles.metaValue}>
+                            ${Number(log.price_paid).toFixed(2)}
+                          </Text>
+                        </View>
+                      )}
+
+                      <View style={styles.metaBox}>
+                        <Text style={styles.metaLabel}>IN CELLAR</Text>
+                        <Text style={styles.metaValue}>
+                          {log.bottles_on_hand ?? 0} on hand
+                        </Text>
+                      </View>
+
+                      <View style={styles.metaBox}>
+                        <Text style={styles.metaLabel}>LOGGED ON</Text>
+                        <Text style={styles.metaValue}>{log.drank_at}</Text>
+                      </View>
+                    </View>
+
+                    {log.flavor_tags && log.flavor_tags.length > 0 && (
+                      <View style={styles.tagsSection}>
+                        <Text style={styles.subHeader}>YOUR FLAVOR TAGS</Text>
+                        <View style={styles.tagsRow}>
+                          {log.flavor_tags.map((tag, i) => (
+                            <View key={i} style={styles.userFlavorPill}>
+                              <Text style={styles.userFlavorPillText}>{tag}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      </View>
+                    )}
+
+                    {log.tasting_notes ? (
+                      <Text style={styles.personalNotesText}>
+                        “{log.tasting_notes}”
+                      </Text>
+                    ) : (
+                      <Text style={styles.emptyNotesText}>
+                        No personal tasting notes added yet. Tap Edit to add
+                        yours!
+                      </Text>
+                    )}
+                  </>
+                )}
+              </View>
+
+              {/* Sommelier Knowledge Card */}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Sommelier Profile</Text>
+                {wine.summary && (
+                  <Text style={styles.summaryText}>{wine.summary}</Text>
+                )}
+
+                <View style={styles.structureGrid}>
+                  {wine.body && (
+                    <View style={styles.structureItem}>
+                      <Text style={styles.structureLabel}>BODY</Text>
+                      <Text style={styles.structureValue}>{wine.body}</Text>
+                    </View>
+                  )}
+                  {wine.tannin && (
+                    <View style={styles.structureItem}>
+                      <Text style={styles.structureLabel}>TANNIN</Text>
+                      <Text style={styles.structureValue}>{wine.tannin}</Text>
+                    </View>
+                  )}
+                  {wine.acidity && (
+                    <View style={styles.structureItem}>
+                      <Text style={styles.structureLabel}>ACIDITY</Text>
+                      <Text style={styles.structureValue}>{wine.acidity}</Text>
+                    </View>
+                  )}
+                  {wine.sweetness && (
+                    <View style={styles.structureItem}>
+                      <Text style={styles.structureLabel}>SWEETNESS</Text>
+                      <Text style={styles.structureValue}>{wine.sweetness}</Text>
+                    </View>
+                  )}
+                </View>
+
+                {(wine.tasting_notes?.length ?? 0) > 0 && (
                   <View style={styles.tagsSection}>
-                    <Text style={styles.subHeader}>YOUR FLAVOR TAGS</Text>
+                    <Text style={styles.subHeader}>TYPICAL AROMAS & FLAVORS</Text>
                     <View style={styles.tagsRow}>
-                      {log.flavor_tags.map((tag, i) => (
-                        <View key={i} style={styles.userFlavorPill}>
-                          <Text style={styles.userFlavorPillText}>{tag}</Text>
+                      {wine.tasting_notes.map((n, i) => (
+                        <View key={i} style={styles.notePill}>
+                          <Text style={styles.notePillText}>{n}</Text>
                         </View>
                       ))}
                     </View>
                   </View>
                 )}
 
-                {log.tasting_notes ? (
-                  <Text style={styles.personalNotesText}>
-                    “{log.tasting_notes}”
-                  </Text>
-                ) : (
-                  <Text style={styles.emptyNotesText}>
-                    No personal tasting notes added yet. Tap Edit to add yours!
-                  </Text>
+                {(wine.food_pairings?.length ?? 0) > 0 && (
+                  <View style={styles.tagsSection}>
+                    <Text style={styles.subHeader}>FOOD PAIRINGS</Text>
+                    <View style={styles.tagsRow}>
+                      {wine.food_pairings.map((p, i) => (
+                        <View key={i} style={styles.pairingPill}>
+                          <Text style={styles.pairingPillText}>🍽️ {p}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
                 )}
-              </>
-            )}
-          </View>
 
-          {/* Sommelier Knowledge Card */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Sommelier Profile</Text>
-            {wine.summary && (
-              <Text style={styles.summaryText}>{wine.summary}</Text>
-            )}
-
-            <View style={styles.structureGrid}>
-              {wine.body && (
-                <View style={styles.structureItem}>
-                  <Text style={styles.structureLabel}>BODY</Text>
-                  <Text style={styles.structureValue}>{wine.body}</Text>
-                </View>
-              )}
-              {wine.tannin && (
-                <View style={styles.structureItem}>
-                  <Text style={styles.structureLabel}>TANNIN</Text>
-                  <Text style={styles.structureValue}>{wine.tannin}</Text>
-                </View>
-              )}
-              {wine.acidity && (
-                <View style={styles.structureItem}>
-                  <Text style={styles.structureLabel}>ACIDITY</Text>
-                  <Text style={styles.structureValue}>{wine.acidity}</Text>
-                </View>
-              )}
-              {wine.sweetness && (
-                <View style={styles.structureItem}>
-                  <Text style={styles.structureLabel}>SWEETNESS</Text>
-                  <Text style={styles.structureValue}>{wine.sweetness}</Text>
-                </View>
-              )}
-            </View>
-
-            {wine.tasting_notes?.length > 0 && (
-              <View style={styles.tagsSection}>
-                <Text style={styles.subHeader}>TYPICAL AROMAS & FLAVORS</Text>
-                <View style={styles.tagsRow}>
-                  {wine.tasting_notes.map((n, i) => (
-                    <View key={i} style={styles.notePill}>
-                      <Text style={styles.notePillText}>{n}</Text>
-                    </View>
-                  ))}
+                <View style={styles.serviceFooter}>
+                  {wine.serving_temp && (
+                    <Text style={styles.serviceItem}>
+                      🌡️ Serve: {wine.serving_temp}
+                    </Text>
+                  )}
+                  {wine.decant_time && (
+                    <Text style={styles.serviceItem}>
+                      ⏳ Decant: {wine.decant_time}
+                    </Text>
+                  )}
+                  {wine.drinking_window && (
+                    <Text style={styles.serviceItem}>
+                      📅 Window: {wine.drinking_window}
+                    </Text>
+                  )}
                 </View>
               </View>
-            )}
 
-            {wine.food_pairings?.length > 0 && (
-              <View style={styles.tagsSection}>
-                <Text style={styles.subHeader}>FOOD PAIRINGS</Text>
-                <View style={styles.tagsRow}>
-                  {wine.food_pairings.map((p, i) => (
-                    <View key={i} style={styles.pairingPill}>
-                      <Text style={styles.pairingPillText}>🍽️ {p}</Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-
-            <View style={styles.serviceFooter}>
-              {wine.serving_temp && (
-                <Text style={styles.serviceItem}>
-                  🌡️ Serve: {wine.serving_temp}
-                </Text>
-              )}
-              {wine.decant_time && (
-                <Text style={styles.serviceItem}>
-                  ⏳ Decant: {wine.decant_time}
-                </Text>
-              )}
-              {wine.drinking_window && (
-                <Text style={styles.serviceItem}>
-                  📅 Window: {wine.drinking_window}
-                </Text>
-              )}
-            </View>
-          </View>
-
-          <Pressable
-            style={styles.deleteButton}
-            onPress={handleDelete}
-            disabled={saving}
-          >
-            <Text style={styles.deleteButtonText}>Remove from My Cellar</Text>
-          </Pressable>
-          </ScrollView>
-        </KeyboardAvoidingView>
+              <Pressable
+                style={[styles.deleteButton, saving && { opacity: 0.6 }]}
+                onPress={confirmDelete}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityLabel="Remove bottle from my cellar"
+                accessibilityState={{ disabled: saving }}
+              >
+                <Text style={styles.deleteButtonText}>Remove from My Cellar</Text>
+              </Pressable>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        ) : null}
       </SafeAreaView>
     </Modal>
   );
@@ -983,5 +1141,18 @@ const styles = StyleSheet.create({
     color: '#E06C75',
     fontSize: 14,
     fontWeight: '700',
+  },
+  errorBanner: {
+    backgroundColor: 'rgba(220, 62, 72, 0.16)',
+    borderWidth: 1,
+    borderColor: '#DC3E48',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  errorBannerText: {
+    color: '#FFD9DC',
+    fontSize: 13,
+    lineHeight: 18,
   },
 });

@@ -34,40 +34,32 @@ const SOMMELIER_PROMPT = `You are an expert Master Sommelier. Inspect this wine 
   "drinking_window": "2024-2029"
 }`;
 
-function findGeminiKey(): string | null {
-  const candidates = [
-    Deno.env.get("GEMINI_API_KEY"),
-    Deno.env.get("EXPO_PUBLIC_GEMINI_API_KEY"),
-    Deno.env.get("GOOGLE_API_KEY"),
-    Deno.env.get("GEMINI_KEY"),
-  ];
-  for (const val of candidates) {
-    if (val && val.trim()) {
-      return val.trim().replace(/^["']|["']$/g, "");
-    }
-  }
-  const envObj = Deno.env.toObject();
-  for (const [k, v] of Object.entries(envObj)) {
-    const upper = k.trim().toUpperCase();
-    if (
-      !upper.startsWith("SUPABASE_") &&
-      !upper.startsWith("DENO_") &&
-      (upper.includes("GEMINI") ||
-        upper.includes("GOOGLE") ||
-        upper.includes("AIZA") ||
-        v.trim().startsWith("AIza")) &&
-      v &&
-      v.trim()
-    ) {
-      return v.trim().replace(/^["']|["']$/g, "");
-    }
-  }
-  return null;
+const VALID_WINE_TYPES = new Set([
+  "red",
+  "white",
+  "rose",
+  "sparkling",
+  "dessert",
+  "fortified",
+  "orange",
+]);
+
+function jsonResponse(payload: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function getGeminiApiKey(): string | null {
+  const val = Deno.env.get("GEMINI_API_KEY");
+  if (!val || !val.trim()) return null;
+  return val.trim().replace(/^["']|["']$/g, "");
 }
 
 function sanitizeText(val: unknown, maxLen: number): string | null {
   if (typeof val !== "string") return null;
-  const cleaned = val.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  const cleaned = val.replace(/[\u0000-\u001F\u007F]/g, " ").trim();
   if (!cleaned) return null;
   return cleaned.slice(0, maxLen);
 }
@@ -83,6 +75,50 @@ function sanitizeArray(val: unknown, maxItems = 15, maxItemLen = 80): string[] {
     }
   }
   return result;
+}
+
+function sanitizeWineProfile(raw: Record<string, unknown>) {
+  const rawVintage = typeof raw.vintage === "number" ? Math.round(raw.vintage) : null;
+  const vintage =
+    rawVintage && rawVintage >= 1800 && rawVintage <= 2100 ? rawVintage : null;
+
+  const rawType = typeof raw.wine_type === "string" ? raw.wine_type.trim().toLowerCase() : "";
+  const wineType = VALID_WINE_TYPES.has(rawType) ? rawType : "red";
+
+  const rawAbv =
+    typeof raw.abv === "number"
+      ? raw.abv
+      : typeof raw.abv === "string" && raw.abv.trim() !== ""
+      ? Number(raw.abv)
+      : null;
+  const abv =
+    rawAbv !== null && Number.isFinite(rawAbv) && rawAbv >= 0 && rawAbv <= 100
+      ? Math.round(rawAbv * 100) / 100
+      : null;
+
+  return {
+    ...(raw.id !== undefined ? { id: raw.id } : {}),
+    producer: sanitizeText(raw.producer, 200) || "Unknown Producer",
+    name: sanitizeText(raw.name, 200) || "Wine",
+    vintage,
+    wine_type: wineType,
+    region: sanitizeText(raw.region, 200),
+    sub_region: sanitizeText(raw.sub_region, 200),
+    country: sanitizeText(raw.country, 100),
+    appellation: sanitizeText(raw.appellation, 200),
+    varietals: sanitizeArray(raw.varietals, 20, 80),
+    abv,
+    body: sanitizeText(raw.body, 50),
+    tannin: sanitizeText(raw.tannin, 50),
+    acidity: sanitizeText(raw.acidity, 50),
+    sweetness: sanitizeText(raw.sweetness, 50),
+    tasting_notes: sanitizeArray(raw.tasting_notes, 20, 80),
+    summary: sanitizeText(raw.summary, 2000),
+    food_pairings: sanitizeArray(raw.food_pairings, 20, 100),
+    serving_temp: sanitizeText(raw.serving_temp, 100),
+    decant_time: sanitizeText(raw.decant_time, 100),
+    drinking_window: sanitizeText(raw.drinking_window, 100),
+  };
 }
 
 function escapeIlike(input: string): string {
@@ -125,23 +161,22 @@ Deno.serve(async (req: Request) => {
   }
 
   if (req.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Method not allowed" }), {
-      status: 200,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
   try {
     const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Authentication required." }), {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return jsonResponse({ error: "Authentication required." }, 401);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
+      return jsonResponse({ error: "Server auth configuration is missing." }, 500);
+    }
+
     const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
     });
@@ -152,72 +187,66 @@ Deno.serve(async (req: Request) => {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      return new Response(JSON.stringify({ error: "Session expired or unauthorized." }), {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Session expired or unauthorized." }, 401);
     }
 
-    const body = await req.json();
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON request body." }, 400);
+    }
+
     const imageBase64 = typeof body?.imageBase64 === "string" ? body.imageBase64 : "";
     const mimeType = typeof body?.mimeType === "string" ? body.mimeType : "image/jpeg";
 
     if (!imageBase64) {
-      return new Response(JSON.stringify({ error: "Image payload is required." }), {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Image payload is required." }, 400);
     }
 
     if (imageBase64.length > MAX_BASE64_LENGTH) {
-      return new Response(
-        JSON.stringify({ error: "Image exceeds the 3 MB maximum size limit." }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+      return jsonResponse({ error: "Image exceeds the 3 MB maximum size limit." }, 413);
     }
 
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-      return new Response(
-        JSON.stringify({ error: "Unsupported image format. Use JPEG, PNG, or WebP." }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+      return jsonResponse(
+        { error: "Unsupported image format. Use JPEG, PNG, or WebP." },
+        400
       );
     }
 
-    const geminiApiKey = findGeminiKey();
+    const geminiApiKey = getGeminiApiKey();
     if (!geminiApiKey) {
-      return new Response(
-        JSON.stringify({
+      return jsonResponse(
+        {
           error: "Sommelier AI service is not configured on the server.",
           code: "MISSING_GEMINI_KEY",
-        }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        },
+        500
       );
     }
 
-    // Atomic, advisory-locked rate limit check + increment via Postgres RPC
-    const { data: allowed, error: quotaErr } = await supabase.rpc("consume_ai_quota", {
+    // Atomic, advisory-locked rate limit check + increment via service_role-only Postgres RPC
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: allowed, error: quotaErr } = await supabaseAdmin.rpc("consume_ai_quota", {
+      p_user_id: user.id,
       p_action: "scan",
       p_max_per_hour: MAX_SCANS_PER_HOUR,
     });
 
-    if (quotaErr || !allowed) {
-      return new Response(
-        JSON.stringify({
-          error: `Hourly scan limit reached (${MAX_SCANS_PER_HOUR} scans/hour). Please try again shortly.`,
-        }),
+    if (quotaErr) {
+      console.error("Quota RPC error:", quotaErr);
+      return jsonResponse({ error: "Unable to verify scan quota right now." }, 500);
+    }
+
+    if (!allowed) {
+      return jsonResponse(
         {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+          error: `Hourly scan limit reached (${MAX_SCANS_PER_HOUR} scans/hour). Please try again shortly.`,
+        },
+        429
       );
     }
 
@@ -278,104 +307,60 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!geminiJson) {
-      return new Response(
-        JSON.stringify({
+      return jsonResponse(
+        {
           error:
             "Google's Gemini API is experiencing a 503 capacity spike across models right now. Give it 30 seconds and try again!",
-        }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        },
+        503
       );
     }
 
     const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText) {
-      return new Response(
-        JSON.stringify({ error: "Could not read a wine label from that photo." }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+      return jsonResponse({ error: "Could not read a wine label from that photo." }, 422);
     }
 
     const cleanedText = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
-    const parsed = JSON.parse(cleanedText);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleanedText);
+    } catch {
+      return jsonResponse({ error: "Could not read a wine label from that photo." }, 422);
+    }
 
-    const producer = sanitizeText(parsed.producer, 200) || "Unknown Producer";
-    const name = sanitizeText(parsed.name, 200) || "Wine";
-    const rawVintage = typeof parsed.vintage === "number" ? Math.round(parsed.vintage) : null;
-    const vintage =
-      rawVintage && rawVintage >= 1800 && rawVintage <= 2100 ? rawVintage : null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return jsonResponse({ error: "Could not read a wine label from that photo." }, 422);
+    }
 
-    const validTypes = ["red", "white", "rose", "sparkling", "dessert", "fortified", "orange"];
-    const wineType = validTypes.includes(String(parsed.wine_type).toLowerCase())
-      ? String(parsed.wine_type).toLowerCase()
-      : "red";
-
-    const rawAbv = typeof parsed.abv === "number" ? parsed.abv : null;
-    const abv =
-      rawAbv !== null && rawAbv >= 0 && rawAbv <= 100
-        ? Math.round(rawAbv * 100) / 100
-        : null;
+    const proposedWine = sanitizeWineProfile(parsed as Record<string, unknown>);
 
     let query = supabase
       .from("wines")
       .select("*")
-      .ilike("producer", escapeIlike(producer))
-      .ilike("name", escapeIlike(name));
+      .ilike("producer", escapeIlike(proposedWine.producer))
+      .ilike("name", escapeIlike(proposedWine.name));
 
-    if (vintage) {
-      query = query.eq("vintage", vintage);
+    if (proposedWine.vintage) {
+      query = query.eq("vintage", proposedWine.vintage);
     } else {
       query = query.is("vintage", null);
     }
 
     const { data: existingWines } = await query.limit(1);
     if (existingWines && existingWines.length > 0) {
-      return new Response(
-        JSON.stringify({ wine: existingWines[0], cached: true }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      return jsonResponse(
+        {
+          wine: sanitizeWineProfile(existingWines[0] as Record<string, unknown>),
+          cached: true,
+        },
+        200
       );
     }
 
-    const proposedWine = {
-      producer,
-      name,
-      vintage,
-      wine_type: wineType,
-      region: sanitizeText(parsed.region, 200),
-      sub_region: sanitizeText(parsed.sub_region, 200),
-      country: sanitizeText(parsed.country, 100),
-      appellation: sanitizeText(parsed.appellation, 200),
-      varietals: sanitizeArray(parsed.varietals, 20, 80),
-      abv,
-      body: sanitizeText(parsed.body, 50),
-      tannin: sanitizeText(parsed.tannin, 50),
-      acidity: sanitizeText(parsed.acidity, 50),
-      sweetness: sanitizeText(parsed.sweetness, 50),
-      tasting_notes: sanitizeArray(parsed.tasting_notes, 20, 80),
-      summary: sanitizeText(parsed.summary, 2000),
-      food_pairings: sanitizeArray(parsed.food_pairings, 20, 100),
-      serving_temp: sanitizeText(parsed.serving_temp, 100),
-      decant_time: sanitizeText(parsed.decant_time, 100),
-      drinking_window: sanitizeText(parsed.drinking_window, 100),
-    };
-
-    return new Response(
-      JSON.stringify({ wine: proposedWine, cached: false }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return jsonResponse({ wine: proposedWine, cached: false }, 200);
   } catch (err) {
     console.error("Unhandled Edge Function exception:", err);
-    return new Response(
-      JSON.stringify({ error: "Unable to process wine label right now." }),
-      {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return jsonResponse({ error: "Unable to process wine label right now." }, 500);
   }
 });
