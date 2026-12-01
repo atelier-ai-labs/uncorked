@@ -558,7 +558,7 @@ export default function App() {
           onPress={() => setScanModalOpen(true)}
         >
           <Text style={styles.fabIcon}>📷</Text>
-          <Text style={styles.fabText}>Scan Bottle</Text>
+          <Text style={styles.fabText} numberOfLines={1}>Scan Bottle</Text>
         </Pressable>
 
         <Pressable
@@ -566,7 +566,7 @@ export default function App() {
           onPress={() => setMenuModalOpen(true)}
         >
           <Text style={styles.fabIcon}>🍽️</Text>
-          <Text style={styles.fabText}>Wine List</Text>
+          <Text style={styles.fabText} numberOfLines={1}>Wine List</Text>
         </Pressable>
 
         <Pressable
@@ -574,7 +574,7 @@ export default function App() {
           onPress={() => setCorkyDrawerOpen(true)}
         >
           <Text style={styles.fabIcon}>🍷</Text>
-          <Text style={styles.corkyFabText}>Ask Corky</Text>
+          <Text style={styles.corkyFabText} numberOfLines={1}>Ask Corky</Text>
         </Pressable>
       </View>
 
@@ -1027,46 +1027,50 @@ const styles = StyleSheet.create({
   fabRow: {
     position: 'absolute',
     bottom: 26,
-    alignSelf: 'center',
+    left: 8,
+    right: 8,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 6,
   },
   fab: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
     backgroundColor: '#9E2A3A',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
     borderRadius: 30,
     borderWidth: 1,
     borderColor: '#D65A6B',
     elevation: 6,
   },
   corkyFab: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
     backgroundColor: '#24141B',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
     borderRadius: 30,
     borderWidth: 1.5,
     borderColor: '#E5A93C',
     elevation: 6,
   },
   fabIcon: {
-    fontSize: 18,
+    fontSize: 16,
   },
   fabText: {
     color: '#FFF8F5',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '800',
   },
   corkyFabText: {
     color: '#E5A93C',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '800',
   },
 });
