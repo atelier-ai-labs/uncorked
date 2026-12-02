@@ -106,10 +106,12 @@ function RadarChart({ data }: { data: CountEntry[] }) {
         return (
           <Text
             key={`l${i}`}
-            numberOfLines={1}
-            style={[styles.axisLabel, { left: p.x - 35, top: p.y - 8 }]}
+            numberOfLines={2}
+            style={[styles.axisLabel, { left: p.x - 45, top: p.y - 14 }]}
           >
             {d.label}
+            {'\n'}
+            {d.count} {d.count === 1 ? 'bottle' : 'bottles'}
           </Text>
         );
       })}
@@ -245,7 +247,7 @@ const styles = StyleSheet.create({
   dot: { position: 'absolute', width: 8, height: 8, borderRadius: 4, backgroundColor: '#d4af37' },
   axisLabel: {
     position: 'absolute',
-    width: 70,
+    width: 90,
     textAlign: 'center',
     color: '#c9bcc3',
     fontSize: 11,

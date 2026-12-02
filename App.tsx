@@ -289,8 +289,8 @@ export default function App() {
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <Image source={brandMark} style={styles.brandLogo} />
-          <View>
-            <Text style={styles.brandSubtitle}>MY WINE JOURNAL</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.brandSubtitle} numberOfLines={1}>MY WINE JOURNAL</Text>
             <Text style={styles.brandTitle} numberOfLines={1}>Uncorked</Text>
           </View>
         </View>

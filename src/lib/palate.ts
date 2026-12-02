@@ -3,6 +3,8 @@ import { WineLog } from '../types/database';
 /** Minimum logged (non-wishlist) bottles before the dashboard has something meaningful to show. */
 export const MIN_BOTTLES_FOR_PALATE = 3;
 export const MAX_RADAR_AXES = 6;
+/** Bottles rated below this are never recommended as good value, however cheap. */
+export const MIN_VALUE_RATING = 3.5;
 
 export interface CountEntry {
   label: string;
@@ -48,7 +50,7 @@ export function computePalateStats(logs: WineLog[]): PalateStats {
   const bestValue: ValueEntry[] = [];
   for (const log of tasted) {
     const { rating, price_paid: price } = log;
-    if (rating == null || price == null || !(price > 0) || !(rating > 0)) continue;
+    if (rating == null || price == null || !(price > 0) || !(rating >= MIN_VALUE_RATING)) continue;
     bestValue.push({ log, rating, price, score: (rating / price) * 10 });
   }
   bestValue.sort((a, b) => b.score - a.score || b.rating - a.rating);
