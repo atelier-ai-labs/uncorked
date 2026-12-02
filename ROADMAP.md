@@ -256,7 +256,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-018 — Fix email sign-in link
 
-- **Status:** planned
+- **Status:** done
 - **Goal:** Fix the email login link so confirmation opens the Uncorked app with the redirect configured.
 
 **Done when:**
