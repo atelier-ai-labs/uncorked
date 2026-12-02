@@ -17,6 +17,7 @@ import { Session } from '@supabase/supabase-js';
 import brandMark from './assets/brand-mark.png';
 import { supabase } from './src/lib/supabase';
 import { getBottomInset, getTopInset } from './src/lib/safeArea';
+import { getDrinkingWindowStatus } from './src/lib/drinkingWindow';
 import { resolveSignedBottlePhotoUrls } from './src/lib/wineVision';
 import { WineLog, WineLogStatus, WineType } from './src/types/database';
 import { AuthScreen } from './src/components/AuthScreen';
@@ -179,6 +180,30 @@ export default function App() {
         );
       });
   }, [logs, collectionTab, searchQuery, selectedType, sortBy]);
+
+  const windowGroups = useMemo(() => {
+    const ready: WineLog[] = [];
+    const aging: WineLog[] = [];
+    logs.forEach((l) => {
+      if (getEffectiveStatus(l) !== 'cellar') return;
+      const st = getDrinkingWindowStatus(l.wines?.drinking_window);
+      if (st === 'in_window' || st === 'entering') ready.push(l);
+      else if (st === 'aging') aging.push(l);
+    });
+    return { ready, aging };
+  }, [logs]);
+
+  const renderWindowRow = (l: WineLog) => (
+    <Pressable key={l.id} onPress={() => setSelectedLog(l)}>
+      <Text style={styles.windowRow} numberOfLines={1}>
+        {l.wines?.vintage ? `${l.wines.vintage} ` : ''}
+        {l.wines?.producer} {l.wines?.name} · {l.wines?.drinking_window}
+        {getDrinkingWindowStatus(l.wines?.drinking_window) === 'entering'
+          ? ' (opening soon)'
+          : ''}
+      </Text>
+    </Pressable>
+  );
 
   const stats = useMemo(() => {
     let cellarCount = 0;
@@ -413,6 +438,29 @@ export default function App() {
             tintColor="#E5A93C"
           />
         }
+        ListHeaderComponent={
+          collectionTab === 'cellar' &&
+          (windowGroups.ready.length > 0 || windowGroups.aging.length > 0) ? (
+            <View style={styles.windowPanel}>
+              {windowGroups.ready.length > 0 && (
+                <>
+                  <Text style={styles.windowTitle}>
+                    🍷 Ready to drink ({windowGroups.ready.length})
+                  </Text>
+                  {windowGroups.ready.map(renderWindowRow)}
+                </>
+              )}
+              {windowGroups.aging.length > 0 && (
+                <>
+                  <Text style={[styles.windowTitle, { marginTop: 10 }]}>
+                    ⏳ Long-term aging ({windowGroups.aging.length})
+                  </Text>
+                  {windowGroups.aging.map(renderWindowRow)}
+                </>
+              )}
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Text style={styles.emptyEmoji}>🍷</Text>
@@ -474,6 +522,24 @@ export default function App() {
                     )}
                   </View>
                 </View>
+
+                {effectiveStatus === 'cellar' &&
+                  (() => {
+                    const st = getDrinkingWindowStatus(w?.drinking_window);
+                    const label =
+                      st === 'in_window'
+                        ? '✅ Ready'
+                        : st === 'entering'
+                          ? '🔜 Soon'
+                          : st === 'aging'
+                            ? '⏳ Aging'
+                            : null;
+                    return label ? (
+                      <View style={[styles.stockBadge, { alignSelf: 'flex-start', marginBottom: 2 }]}>
+                        <Text style={styles.stockBadgeText}>{label}</Text>
+                      </View>
+                    ) : null;
+                  })()}
 
                 <Text style={styles.bottleName} numberOfLines={1}>
                   {w?.vintage ? `${w.vintage} ` : ''}
@@ -908,6 +974,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+  },
+  windowPanel: {
+    backgroundColor: '#25141A',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#4A2833',
+    padding: 12,
+    marginBottom: 12,
+  },
+  windowTitle: {
+    color: '#E6C5AC',
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  windowRow: {
+    color: '#D49B6A',
+    fontSize: 12,
+    paddingVertical: 3,
   },
   stockBadge: {
     backgroundColor: '#25141A',

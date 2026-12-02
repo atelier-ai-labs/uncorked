@@ -130,7 +130,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-011 — Peak drinking window tracker
 
-- **Status:** planned
+- **Status:** done
 - **Priority:** P3
 - **Goal:** Highlight cellar bottles (`bottles_on_hand > 0`) entering their `drinking_window`, separately from
   bottles meant for long aging.
