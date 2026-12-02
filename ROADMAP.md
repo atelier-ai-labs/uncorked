@@ -257,10 +257,11 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 #### UNC-018 — Fix email sign-in link
 
 - **Status:** planned
-- **Goal:** Fix the email login link in authentication.
+- **Goal:** Fix the email login link so confirmation opens the Uncorked app with the redirect configured.
 
 **Done when:**
-- The email sign-in link in authentication views works correctly.
+- Tapping the confirmation email opens the Uncorked app instead of a blank 127.0.0.1 page
+- Includes uncorked:// scheme in app.json and emailRedirectTo in the signUp call
 
 ## Future ideas
 
