@@ -236,24 +236,6 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 - The fields must match before submitting.
 - A button or icon toggles password visibility while typing.
 
-#### UNC-015 — Hardware-backed token storage
-
-- **Status:** deferred
-- **Priority:** P4
-- **Goal:** Store the sign-in token with hardware encryption on the device.
-
-**Requirements:**
-- Optional move from AsyncStorage to expo-secure-store.
-
-#### UNC-016 — Wishlist for bottles I want to try
-
-- **Status:** canceled
-- **Priority:** P2
-- **Goal:** A wishlist for bottles I want to try
-
-**Done when:**
-- I can add a bottle to it and see the list
-
 #### UNC-018 — Fix email sign-in link
 
 - **Status:** done
