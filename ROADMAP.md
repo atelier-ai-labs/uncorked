@@ -51,6 +51,47 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 **Depends on:** profiles and friendships (parked in Future ideas)
 
+#### UNC-001 — Profiles and friendships
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** People can have a profile and add friends, while personal cellars stay private by default.
+
+**Requirements:**
+- public.profiles (id, username, display_name, avatar_url, favorite_styles).
+- public.friendships (requester_id, addressee_id, status: 'pending' | 'accepted').
+
+#### UNC-002 — Tasting feed
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** A chronological feed of the bottles your friends have uncorked, with their 0.0–5.0 ratings and
+  tasting notes.
+
+**Depends on:** UNC-001
+
+#### UNC-003 — "Drank together" tagging
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** Tag friends when logging a bottle, and prompt them to add their own rating and notes to the same
+  wine so scores can be compared side by side.
+
+**Requirements:**
+- shared_with uuid[] or a public.shared_tastings table.
+- Tagged friends rate the exact same wine_id.
+
+**Depends on:** UNC-001
+
+#### UNC-004 — Send bottle recommendations
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** One-tap "Recommend to a Friend" on any bottle sends the wine and a personal note to the friend's
+  "Recommended by Friends / Wishlist" tab.
+
+**Depends on:** UNC-001
+
 ### Corky actions and effortless bottle tracking
 
 #### UNC-006 — Conversational bottle uncorking
@@ -184,6 +225,42 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 - A JavaScript-only change, published as an update, reaches the installed app on its next launch without a rebuild.
 
 **References:** EAS update group `6c4a1995-27ad-467e-a059-a3bcae0cb781` (2026-11-26)
+
+#### UNC-017 — Password confirmation and show/hide toggle
+
+- **Status:** done
+- **Goal:** Add a confirmation field and show/hide toggle to the password input.
+
+**Done when:**
+- A 'confirm password' field appears under the password input on sign-up.
+- The fields must match before submitting.
+- A button or icon toggles password visibility while typing.
+
+#### UNC-015 — Hardware-backed token storage
+
+- **Status:** deferred
+- **Priority:** P4
+- **Goal:** Store the sign-in token with hardware encryption on the device.
+
+**Requirements:**
+- Optional move from AsyncStorage to expo-secure-store.
+
+#### UNC-016 — Wishlist for bottles I want to try
+
+- **Status:** canceled
+- **Priority:** P2
+- **Goal:** A wishlist for bottles I want to try
+
+**Done when:**
+- I can add a bottle to it and see the list
+
+#### UNC-018 — Fix email sign-in link
+
+- **Status:** planned
+- **Goal:** Fix the email login link in authentication.
+
+**Done when:**
+- The email sign-in link in authentication views works correctly.
 
 ## Future ideas
 
