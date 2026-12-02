@@ -22,6 +22,7 @@ import { resolveSignedBottlePhotoUrls } from './src/lib/wineVision';
 import { WineLog, WineLogStatus, WineType } from './src/types/database';
 import { AuthScreen } from './src/components/AuthScreen';
 import { CorkyChatDrawer } from './src/components/CorkyChatDrawer';
+import { PalateModal } from './src/components/PalateModal';
 import { ScanBottleModal } from './src/components/ScanBottleModal';
 import { ScanMenuModal } from './src/components/ScanMenuModal';
 import { UncorkTastingModal } from './src/components/UncorkTastingModal';
@@ -70,6 +71,7 @@ export default function App() {
   const [scanModalOpen, setScanModalOpen] = useState(false);
   const [corkyDrawerOpen, setCorkyDrawerOpen] = useState(false);
   const [menuModalOpen, setMenuModalOpen] = useState(false);
+  const [palateOpen, setPalateOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState<WineLog | null>(null);
   const [uncorkLog, setUncorkLog] = useState<WineLog | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<number | null>(null);
@@ -287,17 +289,25 @@ export default function App() {
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <Image source={brandMark} style={styles.brandLogo} />
-          <View>
-            <Text style={styles.brandSubtitle}>MY WINE JOURNAL</Text>
-            <Text style={styles.brandTitle}>Uncorked</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.brandSubtitle} numberOfLines={1}>MY WINE JOURNAL</Text>
+            <Text style={styles.brandTitle} numberOfLines={1}>Uncorked</Text>
           </View>
         </View>
-        <Pressable
-          style={styles.signOutButton}
-          onPress={() => supabase.auth.signOut()}
-        >
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={() => setPalateOpen(true)}
+          >
+            <Text style={styles.signOutText}>👅 Palate</Text>
+          </Pressable>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={() => supabase.auth.signOut()}
+          >
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Cellar Summary Stats */}
@@ -658,6 +668,12 @@ export default function App() {
         onSaved={fetchCellarLogs}
       />
 
+      <PalateModal
+        visible={palateOpen}
+        logs={logs}
+        onClose={() => setPalateOpen(false)}
+      />
+
       <ScanMenuModal
         visible={menuModalOpen}
         onClose={() => setMenuModalOpen(false)}
@@ -717,7 +733,14 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   brandRow: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,

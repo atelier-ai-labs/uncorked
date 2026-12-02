@@ -142,7 +142,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-012 — Palate dashboard
 
-- **Status:** planned
+- **Status:** done
 - **Priority:** P3
 - **Goal:** A visual breakdown of your most-logged regions, a varietal radar chart, and best value-for-money
   bottles (`rating` vs. `price_paid`).
