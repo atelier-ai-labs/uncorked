@@ -4,6 +4,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -97,6 +98,11 @@ export function AuthScreen() {
       ]}
       behavior="padding"
     >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
       <View style={styles.card}>
         <Image source={brandMark} style={styles.logo} />
         <Text style={styles.badge}>POCKET SOMMELIER & CELLAR</Text>
@@ -139,6 +145,7 @@ export function AuthScreen() {
               placeholderTextColor="#7A6268"
               secureTextEntry={!showPassword}
               autoCapitalize="none"
+              autoCorrect={false}
               value={password}
               onChangeText={setPassword}
             />
@@ -162,6 +169,7 @@ export function AuthScreen() {
               placeholderTextColor="#7A6268"
               secureTextEntry={!showPassword}
               autoCapitalize="none"
+              autoCorrect={false}
               value={confirmPassword}
               onChangeText={setConfirmPassword}
             />
@@ -197,6 +205,7 @@ export function AuthScreen() {
           </Text>
         </Pressable>
       </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -205,8 +214,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12090C',
-    justifyContent: 'center',
     padding: 24,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   card: {
     backgroundColor: '#1E1116',
