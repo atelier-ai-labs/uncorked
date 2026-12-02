@@ -58,6 +58,7 @@ export function AuthScreen() {
         const { data, error } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
+          options: { emailRedirectTo: 'uncorked://' },
         });
         if (error) throw error;
         if (data.user && !data.session) {
