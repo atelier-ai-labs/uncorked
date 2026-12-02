@@ -14,6 +14,13 @@ export function parseDrinkingWindow(
   if (!text) return null;
   const years = (text.match(/\b(?:19|20|21)\d{2}\b/g) || []).map(Number);
   if (years.length === 0) return null;
+  if (
+    years.length === 1 &&
+    /\b(now|until|till|by|before|through|thru|to)\b/i.test(text)
+  ) {
+    // "Now - 2030", "Drink by 2030", "Until 2030": already open, closes that year.
+    return { start: -Infinity, end: years[0] };
+  }
   const start = Math.min(...years);
   const end = years.length > 1 ? Math.max(...years) : null;
   return { start, end };

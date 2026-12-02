@@ -508,23 +508,6 @@ export default function App() {
                         </Text>
                       </View>
                     )}
-                    {effectiveStatus === 'cellar' &&
-                      (() => {
-                        const st = getDrinkingWindowStatus(w?.drinking_window);
-                        const label =
-                          st === 'in_window'
-                            ? '✅ Ready'
-                            : st === 'entering'
-                              ? '🔜 Soon'
-                              : st === 'aging'
-                                ? '⏳ Aging'
-                                : null;
-                        return label ? (
-                          <View style={styles.stockBadge}>
-                            <Text style={styles.stockBadgeText}>{label}</Text>
-                          </View>
-                        ) : null;
-                      })()}
                     {effectiveStatus === 'wishlist' && (
                       <View style={styles.wishlistBadge}>
                         <Text style={styles.wishlistBadgeText}>🔖 Wishlist</Text>
@@ -539,6 +522,24 @@ export default function App() {
                     )}
                   </View>
                 </View>
+
+                {effectiveStatus === 'cellar' &&
+                  (() => {
+                    const st = getDrinkingWindowStatus(w?.drinking_window);
+                    const label =
+                      st === 'in_window'
+                        ? '✅ Ready'
+                        : st === 'entering'
+                          ? '🔜 Soon'
+                          : st === 'aging'
+                            ? '⏳ Aging'
+                            : null;
+                    return label ? (
+                      <View style={[styles.stockBadge, { alignSelf: 'flex-start', marginBottom: 2 }]}>
+                        <Text style={styles.stockBadgeText}>{label}</Text>
+                      </View>
+                    ) : null;
+                  })()}
 
                 <Text style={styles.bottleName} numberOfLines={1}>
                   {w?.vintage ? `${w.vintage} ` : ''}
