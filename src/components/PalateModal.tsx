@@ -18,9 +18,11 @@ interface PalateModalProps {
   onClose: () => void;
 }
 
-const RADAR_SIZE = 220;
+const RADAR_W = 300;
+const RADAR_H = 240;
 const RADIUS = 80;
-const CENTER = RADAR_SIZE / 2;
+const CENTER_X = RADAR_W / 2;
+const CENTER_Y = RADAR_H / 2;
 
 function Line({
   x1,
@@ -60,7 +62,7 @@ function RadarChart({ data }: { data: CountEntry[] }) {
   const n = data.length;
   const point = (i: number, f: number) => {
     const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
-    return { x: CENTER + Math.cos(a) * RADIUS * f, y: CENTER + Math.sin(a) * RADIUS * f };
+    return { x: CENTER_X + Math.cos(a) * RADIUS * f, y: CENTER_Y + Math.sin(a) * RADIUS * f };
   };
   const ring = (f: number) =>
     data.map((_, i) => {
@@ -71,13 +73,13 @@ function RadarChart({ data }: { data: CountEntry[] }) {
       );
     });
   return (
-    <View style={{ width: RADAR_SIZE, height: RADAR_SIZE, alignSelf: 'center' }}>
+    <View style={{ width: RADAR_W, height: RADAR_H, alignSelf: 'center' }}>
       {ring(0.5)}
       {ring(1)}
       {data.map((_, i) => {
         const p = point(i, 1);
         return (
-          <Line key={`s${i}`} x1={CENTER} y1={CENTER} x2={p.x} y2={p.y} color="#3b2a31" />
+          <Line key={`s${i}`} x1={CENTER_X} y1={CENTER_Y} x2={p.x} y2={p.y} color="#3b2a31" />
         );
       })}
       {data.map((d, i) => {

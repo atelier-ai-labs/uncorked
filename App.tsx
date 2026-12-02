@@ -291,21 +291,23 @@ export default function App() {
           <Image source={brandMark} style={styles.brandLogo} />
           <View>
             <Text style={styles.brandSubtitle}>MY WINE JOURNAL</Text>
-            <Text style={styles.brandTitle}>Uncorked</Text>
+            <Text style={styles.brandTitle} numberOfLines={1}>Uncorked</Text>
           </View>
         </View>
-        <Pressable
-          style={styles.signOutButton}
-          onPress={() => setPalateOpen(true)}
-        >
-          <Text style={styles.signOutText}>👅 Palate</Text>
-        </Pressable>
-        <Pressable
-          style={styles.signOutButton}
-          onPress={() => supabase.auth.signOut()}
-        >
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={() => setPalateOpen(true)}
+          >
+            <Text style={styles.signOutText}>👅 Palate</Text>
+          </Pressable>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={() => supabase.auth.signOut()}
+          >
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Cellar Summary Stats */}
@@ -731,7 +733,14 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   brandRow: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
