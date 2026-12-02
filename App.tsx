@@ -17,11 +17,14 @@ import { Session } from '@supabase/supabase-js';
 import brandMark from './assets/brand-mark.png';
 import { supabase } from './src/lib/supabase';
 import { getBottomInset, getTopInset } from './src/lib/safeArea';
+import { getDrinkingWindowStatus } from './src/lib/drinkingWindow';
 import { resolveSignedBottlePhotoUrls } from './src/lib/wineVision';
 import { WineLog, WineLogStatus, WineType } from './src/types/database';
 import { AuthScreen } from './src/components/AuthScreen';
 import { CorkyChatDrawer } from './src/components/CorkyChatDrawer';
+import { PalateModal } from './src/components/PalateModal';
 import { ScanBottleModal } from './src/components/ScanBottleModal';
+import { ScanMenuModal } from './src/components/ScanMenuModal';
 import { UncorkTastingModal } from './src/components/UncorkTastingModal';
 import { WineDetailModal } from './src/components/WineDetailModal';
 
@@ -67,6 +70,8 @@ export default function App() {
 
   const [scanModalOpen, setScanModalOpen] = useState(false);
   const [corkyDrawerOpen, setCorkyDrawerOpen] = useState(false);
+  const [menuModalOpen, setMenuModalOpen] = useState(false);
+  const [palateOpen, setPalateOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState<WineLog | null>(null);
   const [uncorkLog, setUncorkLog] = useState<WineLog | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<number | null>(null);
@@ -178,6 +183,30 @@ export default function App() {
       });
   }, [logs, collectionTab, searchQuery, selectedType, sortBy]);
 
+  const windowGroups = useMemo(() => {
+    const ready: WineLog[] = [];
+    const aging: WineLog[] = [];
+    logs.forEach((l) => {
+      if (getEffectiveStatus(l) !== 'cellar') return;
+      const st = getDrinkingWindowStatus(l.wines?.drinking_window);
+      if (st === 'in_window' || st === 'entering') ready.push(l);
+      else if (st === 'aging') aging.push(l);
+    });
+    return { ready, aging };
+  }, [logs]);
+
+  const renderWindowRow = (l: WineLog) => (
+    <Pressable key={l.id} onPress={() => setSelectedLog(l)}>
+      <Text style={styles.windowRow} numberOfLines={1}>
+        {l.wines?.vintage ? `${l.wines.vintage} ` : ''}
+        {l.wines?.producer} {l.wines?.name} · {l.wines?.drinking_window}
+        {getDrinkingWindowStatus(l.wines?.drinking_window) === 'entering'
+          ? ' (opening soon)'
+          : ''}
+      </Text>
+    </Pressable>
+  );
+
   const stats = useMemo(() => {
     let cellarCount = 0;
     let tastedCount = 0;
@@ -260,17 +289,25 @@ export default function App() {
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <Image source={brandMark} style={styles.brandLogo} />
-          <View>
-            <Text style={styles.brandSubtitle}>MY WINE JOURNAL</Text>
-            <Text style={styles.brandTitle}>Uncorked</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.brandSubtitle} numberOfLines={1}>MY WINE JOURNAL</Text>
+            <Text style={styles.brandTitle} numberOfLines={1}>Uncorked</Text>
           </View>
         </View>
-        <Pressable
-          style={styles.signOutButton}
-          onPress={() => supabase.auth.signOut()}
-        >
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={() => setPalateOpen(true)}
+          >
+            <Text style={styles.signOutText}>👅 Palate</Text>
+          </Pressable>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={() => supabase.auth.signOut()}
+          >
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Cellar Summary Stats */}
@@ -411,6 +448,29 @@ export default function App() {
             tintColor="#E5A93C"
           />
         }
+        ListHeaderComponent={
+          collectionTab === 'cellar' &&
+          (windowGroups.ready.length > 0 || windowGroups.aging.length > 0) ? (
+            <View style={styles.windowPanel}>
+              {windowGroups.ready.length > 0 && (
+                <>
+                  <Text style={styles.windowTitle}>
+                    🍷 Ready to drink ({windowGroups.ready.length})
+                  </Text>
+                  {windowGroups.ready.map(renderWindowRow)}
+                </>
+              )}
+              {windowGroups.aging.length > 0 && (
+                <>
+                  <Text style={[styles.windowTitle, { marginTop: 10 }]}>
+                    ⏳ Long-term aging ({windowGroups.aging.length})
+                  </Text>
+                  {windowGroups.aging.map(renderWindowRow)}
+                </>
+              )}
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Text style={styles.emptyEmoji}>🍷</Text>
@@ -472,6 +532,24 @@ export default function App() {
                     )}
                   </View>
                 </View>
+
+                {effectiveStatus === 'cellar' &&
+                  (() => {
+                    const st = getDrinkingWindowStatus(w?.drinking_window);
+                    const label =
+                      st === 'in_window'
+                        ? '✅ Ready'
+                        : st === 'entering'
+                          ? '🔜 Soon'
+                          : st === 'aging'
+                            ? '⏳ Aging'
+                            : null;
+                    return label ? (
+                      <View style={[styles.stockBadge, { alignSelf: 'flex-start', marginBottom: 2 }]}>
+                        <Text style={styles.stockBadgeText}>{label}</Text>
+                      </View>
+                    ) : null;
+                  })()}
 
                 <Text style={styles.bottleName} numberOfLines={1}>
                   {w?.vintage ? `${w.vintage} ` : ''}
@@ -556,7 +634,15 @@ export default function App() {
           onPress={() => setScanModalOpen(true)}
         >
           <Text style={styles.fabIcon}>📷</Text>
-          <Text style={styles.fabText}>Scan Bottle</Text>
+          <Text style={styles.fabText} numberOfLines={1}>Scan Bottle</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.fab}
+          onPress={() => setMenuModalOpen(true)}
+        >
+          <Text style={styles.fabIcon}>🍽️</Text>
+          <Text style={styles.fabText} numberOfLines={1}>Wine List</Text>
         </Pressable>
 
         <Pressable
@@ -564,7 +650,7 @@ export default function App() {
           onPress={() => setCorkyDrawerOpen(true)}
         >
           <Text style={styles.fabIcon}>🍷</Text>
-          <Text style={styles.corkyFabText}>Ask Corky</Text>
+          <Text style={styles.corkyFabText} numberOfLines={1}>Ask Corky</Text>
         </Pressable>
       </View>
 
@@ -580,6 +666,17 @@ export default function App() {
         }
         onClose={() => setScanModalOpen(false)}
         onSaved={fetchCellarLogs}
+      />
+
+      <PalateModal
+        visible={palateOpen}
+        logs={logs}
+        onClose={() => setPalateOpen(false)}
+      />
+
+      <ScanMenuModal
+        visible={menuModalOpen}
+        onClose={() => setMenuModalOpen(false)}
       />
 
       <CorkyChatDrawer
@@ -636,7 +733,14 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   brandRow: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -894,6 +998,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
+  windowPanel: {
+    backgroundColor: '#25141A',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#4A2833',
+    padding: 12,
+    marginBottom: 12,
+  },
+  windowTitle: {
+    color: '#E6C5AC',
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  windowRow: {
+    color: '#D49B6A',
+    fontSize: 12,
+    paddingVertical: 3,
+  },
   stockBadge: {
     backgroundColor: '#25141A',
     paddingHorizontal: 7,
@@ -1012,46 +1135,50 @@ const styles = StyleSheet.create({
   fabRow: {
     position: 'absolute',
     bottom: 26,
-    alignSelf: 'center',
+    left: 8,
+    right: 8,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 6,
   },
   fab: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
     backgroundColor: '#9E2A3A',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
     borderRadius: 30,
     borderWidth: 1,
     borderColor: '#D65A6B',
     elevation: 6,
   },
   corkyFab: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
     backgroundColor: '#24141B',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
     borderRadius: 30,
     borderWidth: 1.5,
     borderColor: '#E5A93C',
     elevation: 6,
   },
   fabIcon: {
-    fontSize: 18,
+    fontSize: 16,
   },
   fabText: {
     color: '#FFF8F5',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '800',
   },
   corkyFabText: {
     color: '#E5A93C',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '800',
   },
 });
