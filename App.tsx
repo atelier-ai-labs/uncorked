@@ -22,6 +22,7 @@ import { resolveSignedBottlePhotoUrls } from './src/lib/wineVision';
 import { WineLog, WineLogStatus, WineType } from './src/types/database';
 import { AuthScreen } from './src/components/AuthScreen';
 import { CorkyChatDrawer } from './src/components/CorkyChatDrawer';
+import { PalateModal } from './src/components/PalateModal';
 import { ScanBottleModal } from './src/components/ScanBottleModal';
 import { ScanMenuModal } from './src/components/ScanMenuModal';
 import { UncorkTastingModal } from './src/components/UncorkTastingModal';
@@ -70,6 +71,7 @@ export default function App() {
   const [scanModalOpen, setScanModalOpen] = useState(false);
   const [corkyDrawerOpen, setCorkyDrawerOpen] = useState(false);
   const [menuModalOpen, setMenuModalOpen] = useState(false);
+  const [palateOpen, setPalateOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState<WineLog | null>(null);
   const [uncorkLog, setUncorkLog] = useState<WineLog | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<number | null>(null);
@@ -292,6 +294,12 @@ export default function App() {
             <Text style={styles.brandTitle}>Uncorked</Text>
           </View>
         </View>
+        <Pressable
+          style={styles.signOutButton}
+          onPress={() => setPalateOpen(true)}
+        >
+          <Text style={styles.signOutText}>👅 Palate</Text>
+        </Pressable>
         <Pressable
           style={styles.signOutButton}
           onPress={() => supabase.auth.signOut()}
@@ -656,6 +664,12 @@ export default function App() {
         }
         onClose={() => setScanModalOpen(false)}
         onSaved={fetchCellarLogs}
+      />
+
+      <PalateModal
+        visible={palateOpen}
+        logs={logs}
+        onClose={() => setPalateOpen(false)}
       />
 
       <ScanMenuModal
