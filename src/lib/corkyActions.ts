@@ -240,7 +240,7 @@ export async function executeCorkyAction(
   }
 
   if (action.type === 'add_to_wishlist') {
-    const { data: logId, error: saveErr } = await supabase.rpc(
+    const { error: saveErr } = await supabase.rpc(
       'save_confirmed_wine_and_log',
       {
         p_wine_id: action.wineId ?? null,
@@ -270,24 +270,12 @@ export async function executeCorkyAction(
         p_bottles_on_hand: 0,
         p_personal_notes: action.notes,
         p_photo_url: null,
+        p_status: 'wishlist',
+        p_flavor_tags: [],
       }
     );
 
     if (saveErr) throw saveErr;
-
-    if (logId) {
-      const { error: patchErr } = await supabase
-        .from('wine_logs')
-        .update({
-          status: 'wishlist',
-          bottles_on_hand: 0,
-          flavor_tags: [],
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', logId)
-        .eq('user_id', userId);
-      if (patchErr) throw patchErr;
-    }
     return;
   }
 

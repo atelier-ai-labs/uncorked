@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -87,6 +89,9 @@ export function ScanBottleModal({
   const [personalNotes, setPersonalNotes] = useState('');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
+  const scanReqRef = useRef(0);
+  const savingRef = useRef(false);
+
   useEffect(() => {
     const showEvent =
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -116,10 +121,12 @@ export function ScanBottleModal({
   }, [visible, defaultStatus]);
 
   const resetForm = () => {
+    scanReqRef.current += 1;
     const nextStatus = defaultStatus ?? 'cellar';
     setPhoto(null);
     setAnalyzing(false);
     setSaving(false);
+    savingRef.current = false;
     setErrorMsg(null);
     setCachedCatalogHit(false);
     setWineId(undefined);
@@ -142,6 +149,12 @@ export function ScanBottleModal({
     setPersonalNotes('');
   };
 
+  const handleClose = () => {
+    if (saving || savingRef.current) return;
+    resetForm();
+    onClose();
+  };
+
   const applyExtractedWine = (w: ExtractedWineProfile, cached: boolean) => {
     setProfile(w);
     setCachedCatalogHit(cached);
@@ -150,7 +163,7 @@ export function ScanBottleModal({
     setName(w.name || '');
     setVintage(w.vintage ? String(w.vintage) : '');
     setWineType(w.wine_type || 'red');
-    setRegion([w.sub_region, w.region].filter(Boolean).join(', '));
+    setRegion(w.region || '');
     setCountry(w.country || '');
     setAppellation(w.appellation || '');
     setVarietals((w.varietals || []).join(', '));
@@ -158,21 +171,34 @@ export function ScanBottleModal({
   };
 
   const handlePickImage = async (useCamera: boolean) => {
+    if (analyzing || saving || savingRef.current) return;
     setErrorMsg(null);
+    const reqId = ++scanReqRef.current;
 
     try {
-      if (useCamera) {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
-          setErrorMsg('Camera permission is required to scan a wine bottle.');
-          return;
+      const perm = useCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (scanReqRef.current !== reqId) return;
+
+      if (!perm.granted) {
+        const msg = useCamera
+          ? 'Camera permission is required to scan a wine bottle.'
+          : 'Photo library permission is required to select a bottle image.';
+        setErrorMsg(msg);
+        if (perm.canAskAgain === false) {
+          Alert.alert('Permission Required', msg, [
+            { text: 'Not Now', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                Linking.openSettings().catch(() => {});
+              },
+            },
+          ]);
         }
-      } else {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) {
-          setErrorMsg('Photo library permission is required to select a bottle image.');
-          return;
-        }
+        return;
       }
 
       const result = useCamera
@@ -185,39 +211,91 @@ export function ScanBottleModal({
             quality: 0.85,
           });
 
+      if (scanReqRef.current !== reqId) return;
       if (result.canceled || !result.assets?.[0]?.uri) {
         return;
       }
 
       setAnalyzing(true);
       const compressed = await compressBottlePhoto(result.assets[0].uri);
+      if (scanReqRef.current !== reqId) return;
       setPhoto(compressed);
 
       const { wine, cached } = await analyzeWineLabel(compressed);
+      if (scanReqRef.current !== reqId) return;
       applyExtractedWine(wine, cached);
     } catch (err) {
+      if (scanReqRef.current !== reqId) return;
       setErrorMsg(
         err instanceof Error
           ? err.message
           : 'Could not analyze label automatically. You can still fill in the details below.'
       );
     } finally {
-      setAnalyzing(false);
+      if (scanReqRef.current === reqId) {
+        setAnalyzing(false);
+      }
     }
   };
 
   const handleSaveLog = async () => {
+    if (saving || savingRef.current || analyzing) return;
+
     if (!producer.trim() || !name.trim()) {
       setErrorMsg('Please enter at least the Producer and Wine Name.');
       return;
     }
 
+    const trimmedVintage = vintage.trim();
+    const maxYear = new Date().getFullYear() + 2;
+    let parsedVintage: number | null = null;
+    if (trimmedVintage) {
+      if (!/^\d{4}$/.test(trimmedVintage)) {
+        setErrorMsg(
+          'Vintage must be a 4-digit year (or leave blank for NV).'
+        );
+        return;
+      }
+      parsedVintage = parseInt(trimmedVintage, 10);
+      if (parsedVintage < 1900 || parsedVintage > maxYear) {
+        setErrorMsg(`Vintage must be between 1900 and ${maxYear}.`);
+        return;
+      }
+    }
+
+    const trimmedAbv = abv.trim();
+    let parsedAbv: number | null = null;
+    if (trimmedAbv) {
+      if (!/^\d+(\.\d{1,2})?$/.test(trimmedAbv)) {
+        setErrorMsg('ABV must be a valid percentage (e.g. 13.5).');
+        return;
+      }
+      parsedAbv = Number(trimmedAbv);
+      if (!Number.isFinite(parsedAbv) || parsedAbv < 0 || parsedAbv > 25) {
+        setErrorMsg('ABV must be between 0% and 25%.');
+        return;
+      }
+    }
+
+    const trimmedPrice = pricePaid.trim();
+    let parsedPrice: number | null = null;
+    if (trimmedPrice) {
+      if (!/^\d+(\.\d{1,2})?$/.test(trimmedPrice)) {
+        setErrorMsg('Price must be a valid non-negative amount (e.g. 28.00).');
+        return;
+      }
+      parsedPrice = Number(trimmedPrice);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 1000000) {
+        setErrorMsg('Price must be between $0 and $1,000,000.');
+        return;
+      }
+    }
+
+    savingRef.current = true;
     setSaving(true);
     setErrorMsg(null);
 
     try {
-      const parsedVintage = vintage.trim() ? parseInt(vintage.trim(), 10) : null;
-      const parsedAbv = abv.trim() ? parseFloat(abv.trim()) : null;
       const parsedVarietals = varietals
         .split(',')
         .map((s) => s.trim())
@@ -228,31 +306,27 @@ export function ScanBottleModal({
         uploadedPhotoUrl = await uploadBottlePhoto(userId, photo);
       }
 
-      const parsedPrice = pricePaid.trim() ? parseFloat(pricePaid.trim()) : null;
       const effectiveBottlesOnHand =
         entryStatus === 'cellar' ? Math.max(1, bottlesOnHand) : 0;
       const effectiveRating = entryStatus === 'wishlist' ? null : rating;
-      const effectiveFlavorTags = entryStatus === 'wishlist' ? [] : flavorTags;
+      const effectiveFlavorTags =
+        entryStatus === 'wishlist' ? [] : flavorTags.slice(0, 20);
 
       // Save confirmed bottle + personal cellar log atomically on the server
-      const { data: logId, error: saveErr } = await supabase.rpc(
+      const { error: saveErr } = await supabase.rpc(
         'save_confirmed_wine_and_log',
         {
           p_wine_id: wineId ?? null,
           p_producer: producer.trim(),
           p_name: name.trim(),
-          p_vintage:
-            parsedVintage === null || Number.isNaN(parsedVintage)
-              ? null
-              : parsedVintage,
+          p_vintage: parsedVintage,
           p_wine_type: wineType,
           p_region: region.trim() || null,
           p_sub_region: profile?.sub_region || null,
           p_country: country.trim() || null,
           p_appellation: appellation.trim() || null,
           p_varietals: parsedVarietals,
-          p_abv:
-            parsedAbv === null || Number.isNaN(parsedAbv) ? null : parsedAbv,
+          p_abv: parsedAbv,
           p_body: profile?.body || null,
           p_tannin: profile?.tannin || null,
           p_acidity: profile?.acidity || null,
@@ -264,33 +338,17 @@ export function ScanBottleModal({
           p_decant_time: profile?.decant_time || null,
           p_drinking_window: profile?.drinking_window || null,
           p_rating: effectiveRating,
-          p_price_paid:
-            parsedPrice === null || Number.isNaN(parsedPrice)
-              ? null
-              : parsedPrice,
+          p_price_paid: parsedPrice,
           p_purchase_location: purchaseLocation.trim() || null,
           p_bottles_on_hand: effectiveBottlesOnHand,
           p_personal_notes: personalNotes.trim() || null,
           p_photo_url: uploadedPhotoUrl,
+          p_status: entryStatus,
+          p_flavor_tags: effectiveFlavorTags,
         }
       );
 
       if (saveErr) throw saveErr;
-
-      if (
-        logId &&
-        (entryStatus !== 'cellar' || effectiveFlavorTags.length > 0)
-      ) {
-        const { error: patchErr } = await supabase
-          .from('wine_logs')
-          .update({
-            status: entryStatus,
-            flavor_tags: effectiveFlavorTags.slice(0, 20),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', logId);
-        if (patchErr) throw patchErr;
-      }
 
       resetForm();
       onSaved();
@@ -298,6 +356,7 @@ export function ScanBottleModal({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save wine log.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -314,15 +373,13 @@ export function ScanBottleModal({
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={() => {
-        if (!saving) {
-          resetForm();
-          onClose();
-        }
-      }}
+      onRequestClose={handleClose}
     >
       <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView style={styles.container} behavior="padding">
+        <KeyboardAvoidingView
+          style={styles.container}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <View
             style={[
               styles.header,
@@ -333,15 +390,26 @@ export function ScanBottleModal({
             ]}
           >
             <Pressable
-              onPress={() => {
-                resetForm();
-                onClose();
-              }}
+              onPress={handleClose}
+              disabled={saving}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel scanning bottle"
+              accessibilityState={{ disabled: saving }}
             >
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={[styles.cancelText, saving && { opacity: 0.4 }]}>
+                Cancel
+              </Text>
             </Pressable>
             <Text style={styles.headerTitle}>Scan & Log Bottle</Text>
-            <Pressable onPress={handleSaveLog} disabled={saving || analyzing}>
+            <Pressable
+              onPress={handleSaveLog}
+              disabled={saving || analyzing}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Save bottle log"
+              accessibilityState={{ disabled: saving || analyzing }}
+            >
               <Text
                 style={[
                   styles.saveText,
@@ -355,7 +423,10 @@ export function ScanBottleModal({
 
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[styles.scrollContent, { paddingBottom: 40 }]}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: getBottomInset() + 40 },
+            ]}
           >
           {/* Step 1: Camera / Photo Picker */}
           <View style={styles.scanSection}>
@@ -364,14 +435,30 @@ export function ScanBottleModal({
                 <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
                 <View style={styles.retakeOverlay}>
                   <Pressable
-                    style={styles.retakeButton}
+                    style={[
+                      styles.retakeButton,
+                      (analyzing || saving) && { opacity: 0.45 },
+                    ]}
                     onPress={() => handlePickImage(true)}
+                    disabled={analyzing || saving}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Retake wine label photo"
+                    accessibilityState={{ disabled: analyzing || saving }}
                   >
                     <Text style={styles.retakeButtonText}>Retake Photo</Text>
                   </Pressable>
                   <Pressable
-                    style={styles.retakeButton}
+                    style={[
+                      styles.retakeButton,
+                      (analyzing || saving) && { opacity: 0.45 },
+                    ]}
                     onPress={() => handlePickImage(false)}
+                    disabled={analyzing || saving}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose another wine label photo from library"
+                    accessibilityState={{ disabled: analyzing || saving }}
                   >
                     <Text style={styles.retakeButtonText}>Choose Another</Text>
                   </Pressable>
@@ -380,8 +467,15 @@ export function ScanBottleModal({
             ) : (
               <View style={styles.scanButtonsRow}>
                 <Pressable
-                  style={styles.cameraButton}
+                  style={[
+                    styles.cameraButton,
+                    (analyzing || saving) && { opacity: 0.5 },
+                  ]}
                   onPress={() => handlePickImage(true)}
+                  disabled={analyzing || saving}
+                  accessibilityRole="button"
+                  accessibilityLabel="Snap wine label with camera"
+                  accessibilityState={{ disabled: analyzing || saving }}
                 >
                   <Text style={styles.cameraIcon}>📷</Text>
                   <Text style={styles.cameraButtonTitle}>Snap Wine Label</Text>
@@ -391,8 +485,15 @@ export function ScanBottleModal({
                 </Pressable>
 
                 <Pressable
-                  style={styles.galleryButton}
+                  style={[
+                    styles.galleryButton,
+                    (analyzing || saving) && { opacity: 0.5 },
+                  ]}
                   onPress={() => handlePickImage(false)}
+                  disabled={analyzing || saving}
+                  accessibilityRole="button"
+                  accessibilityLabel="Import wine photo from library"
+                  accessibilityState={{ disabled: analyzing || saving }}
                 >
                   <Text style={styles.cameraIcon}>🖼️</Text>
                   <Text style={styles.galleryButtonTitle}>From Library</Text>
@@ -529,6 +630,9 @@ export function ScanBottleModal({
                         setRating(null);
                       }
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={m.label}
+                    accessibilityState={{ selected: active }}
                   >
                     <Text
                       style={[
@@ -597,6 +701,9 @@ export function ScanBottleModal({
                     onPress={() =>
                       setBottlesOnHand(Math.max(1, bottlesOnHand - 1))
                     }
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease bottles on hand by 1"
                   >
                     <Text style={styles.retakeButtonText}>− 1</Text>
                   </Pressable>
@@ -619,6 +726,9 @@ export function ScanBottleModal({
                     onPress={() =>
                       setBottlesOnHand(Math.min(100, bottlesOnHand + 1))
                     }
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase bottles on hand by 1"
                   >
                     <Text style={styles.retakeButtonText}>+ 1</Text>
                   </Pressable>
@@ -659,6 +769,9 @@ export function ScanBottleModal({
                     key={t.value}
                     style={[styles.typeChip, active && styles.typeChipActive]}
                     onPress={() => setWineType(t.value)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t.label} wine type`}
+                    accessibilityState={{ selected: active }}
                   >
                     <Text
                       style={[
@@ -683,6 +796,8 @@ export function ScanBottleModal({
                 onChangeText={(v) => {
                   setProducer(v);
                   setWineId(undefined);
+                  setProfile(null);
+                  setCachedCatalogHit(false);
                 }}
               />
             </View>
@@ -697,6 +812,8 @@ export function ScanBottleModal({
                 onChangeText={(v) => {
                   setName(v);
                   setWineId(undefined);
+                  setProfile(null);
+                  setCachedCatalogHit(false);
                 }}
               />
             </View>
@@ -706,7 +823,7 @@ export function ScanBottleModal({
                 <Text style={styles.label}>Vintage</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="2021 (or NV)"
+                  placeholder="2021 (or blank)"
                   placeholderTextColor="#6E555C"
                   keyboardType="number-pad"
                   maxLength={4}
@@ -714,6 +831,8 @@ export function ScanBottleModal({
                   onChangeText={(v) => {
                     setVintage(v);
                     setWineId(undefined);
+                    setProfile(null);
+                    setCachedCatalogHit(false);
                   }}
                 />
               </View>
@@ -773,7 +892,7 @@ export function ScanBottleModal({
                 { paddingBottom: Math.max(getBottomInset(), 16) },
               ]}
             >
-              {errorMsg && photo && (
+              {errorMsg && (
                 <Text style={styles.footerErrorText} numberOfLines={2}>
                   {errorMsg}
                 </Text>
@@ -785,6 +904,9 @@ export function ScanBottleModal({
                 ]}
                 onPress={handleSaveLog}
                 disabled={saving || analyzing}
+                accessibilityRole="button"
+                accessibilityLabel={ctaLabel}
+                accessibilityState={{ disabled: saving || analyzing }}
               >
                 {analyzing ? (
                   <View style={styles.footerButtonContent}>
