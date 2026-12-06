@@ -297,3 +297,41 @@ export async function resolveSignedBottlePhotoUrls(
 
   return nextLogs;
 }
+
+export interface MenuPick {
+  name: string;
+  price: string;
+  why: string;
+}
+
+/**
+ * Send a photo of a restaurant wine list to the `scan-wine-menu` Edge Function.
+ * Returns up to 3 best-value picks for the user's palate (and optional meal).
+ * Throws an Error with a user-facing message (e.g. "Couldn't read it...") on failure.
+ */
+export async function scanWineMenu(
+  photo: CompressedPhoto,
+  meal?: string
+): Promise<MenuPick[]> {
+  if (photo.base64.length > MAX_BASE64_LENGTH) {
+    throw new Error('Image exceeds the maximum allowed size.');
+  }
+
+  const { data, error } = await supabase.functions.invoke('scan-wine-menu', {
+    body: {
+      imageBase64: photo.base64,
+      mimeType: photo.mimeType,
+      meal: meal?.trim() || undefined,
+    },
+  });
+
+  if (!error && Array.isArray(data?.picks) && data.picks.length > 0) {
+    return (data.picks as MenuPick[]).slice(0, 3);
+  }
+
+  throw new Error(
+    data?.error ||
+      error?.message ||
+      'Unable to read the wine list right now. Please try again.'
+  );
+}

@@ -30,6 +30,8 @@ export function AuthScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(
     null
@@ -57,6 +59,11 @@ export function AuthScreen() {
       return;
     }
 
+    if (isSignUp && password !== confirmPassword) {
+      setMessage({ text: 'Passwords do not match.', isError: true });
+      return;
+    }
+
     setLoading(true);
     setMessage(null);
 
@@ -65,6 +72,7 @@ export function AuthScreen() {
         const { data, error } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
+          options: { emailRedirectTo: 'uncorked://' },
         });
         if (error) throw error;
         if (data.user && !data.session) {
@@ -153,23 +161,54 @@ export function AuthScreen() {
 
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Password</Text>
-            <TextInput
-              ref={passwordInputRef}
-              style={styles.input}
-              placeholder="••••••••"
-              placeholderTextColor="#7A6268"
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete={isSignUp ? 'new-password' : 'current-password'}
-              textContentType={isSignUp ? 'newPassword' : 'password'}
-              returnKeyType="done"
-              onSubmitEditing={handleAuth}
-              accessibilityLabel="Password"
-              value={password}
-              onChangeText={setPassword}
-            />
+            <View style={styles.passwordRow}>
+              <TextInput
+                ref={passwordInputRef}
+                style={[styles.input, styles.passwordInput]}
+                placeholder="••••••••"
+                placeholderTextColor="#7A6268"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                textContentType={isSignUp ? 'newPassword' : 'password'}
+                returnKeyType={isSignUp ? 'next' : 'done'}
+                onSubmitEditing={isSignUp ? undefined : handleAuth}
+                accessibilityLabel="Password"
+                value={password}
+                onChangeText={setPassword}
+              />
+              <Pressable
+                style={styles.toggleButton}
+                onPress={() => setShowPassword((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              >
+                <Text style={styles.toggleText}>{showPassword ? 'Hide' : 'Show'}</Text>
+              </Pressable>
+            </View>
           </View>
+
+          {isSignUp && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Confirm password</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="••••••••"
+                placeholderTextColor="#7A6268"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="new-password"
+                textContentType="newPassword"
+                returnKeyType="done"
+                onSubmitEditing={handleAuth}
+                accessibilityLabel="Confirm password"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+              />
+            </View>
+          )}
 
           <Pressable
             style={[styles.primaryButton, loading && styles.buttonDisabled]}
@@ -192,6 +231,7 @@ export function AuthScreen() {
             style={styles.switchButton}
             onPress={() => {
               setIsSignUp(!isSignUp);
+              setConfirmPassword('');
               setMessage(null);
             }}
             disabled={loading}
@@ -298,6 +338,23 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     color: '#FAF3F0',
     fontSize: 15,
+  },
+  passwordRow: {
+    justifyContent: 'center',
+  },
+  passwordInput: {
+    paddingRight: 64,
+  },
+  toggleButton: {
+    position: 'absolute',
+    right: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  toggleText: {
+    color: '#D49B6A',
+    fontSize: 13,
+    fontWeight: '600',
   },
   primaryButton: {
     backgroundColor: '#9E2A3A',

@@ -51,6 +51,47 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 **Depends on:** profiles and friendships (parked in Future ideas)
 
+#### UNC-001 — Profiles and friendships
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** People can have a profile and add friends, while personal cellars stay private by default.
+
+**Requirements:**
+- public.profiles (id, username, display_name, avatar_url, favorite_styles).
+- public.friendships (requester_id, addressee_id, status: 'pending' | 'accepted').
+
+#### UNC-002 — Tasting feed
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** A chronological feed of the bottles your friends have uncorked, with their 0.0–5.0 ratings and
+  tasting notes.
+
+**Depends on:** UNC-001
+
+#### UNC-003 — "Drank together" tagging
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** Tag friends when logging a bottle, and prompt them to add their own rating and notes to the same
+  wine so scores can be compared side by side.
+
+**Requirements:**
+- shared_with uuid[] or a public.shared_tastings table.
+- Tagged friends rate the exact same wine_id.
+
+**Depends on:** UNC-001
+
+#### UNC-004 — Send bottle recommendations
+
+- **Status:** deferred
+- **Priority:** P3
+- **Goal:** One-tap "Recommend to a Friend" on any bottle sends the wine and a personal note to the friend's
+  "Recommended by Friends / Wishlist" tab.
+
+**Depends on:** UNC-001
+
 ### Corky actions and effortless bottle tracking
 
 #### UNC-006 — Conversational bottle uncorking
@@ -75,7 +116,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-007 — Morning-after check-in
 
-- **Status:** planned
+- **Status:** canceled
 - **Priority:** P3
 - **Goal:** When Corky recommends a cellar bottle for dinner, it asks next session whether you opened it, with
   one-tap answers (🍾 Yep, score it! / Still on the rack).
@@ -113,7 +154,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-010 — Restaurant wine menu scanner
 
-- **Status:** planned
+- **Status:** done
 - **Priority:** P3
 - **Goal:** Photograph a restaurant wine list, and Corky highlights the top 3 best-value matches for your taste
   and meal.
@@ -130,7 +171,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-011 — Peak drinking window tracker
 
-- **Status:** planned
+- **Status:** done
 - **Priority:** P3
 - **Goal:** Highlight cellar bottles (`bottles_on_hand > 0`) entering their `drinking_window`, separately from
   bottles meant for long aging.
@@ -142,7 +183,7 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 
 #### UNC-012 — Palate dashboard
 
-- **Status:** planned
+- **Status:** done
 - **Priority:** P3
 - **Goal:** A visual breakdown of your most-logged regions, a varietal radar chart, and best value-for-money
   bottles (`rating` vs. `price_paid`).
@@ -184,6 +225,25 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 - A JavaScript-only change, published as an update, reaches the installed app on its next launch without a rebuild.
 
 **References:** EAS update group `6c4a1995-27ad-467e-a059-a3bcae0cb781` (2026-11-26)
+
+#### UNC-017 — Password confirmation and show/hide toggle
+
+- **Status:** done
+- **Goal:** Add a confirmation field and show/hide toggle to the password input.
+
+**Done when:**
+- A 'confirm password' field appears under the password input on sign-up.
+- The fields must match before submitting.
+- A button or icon toggles password visibility while typing.
+
+#### UNC-018 — Fix email sign-in link
+
+- **Status:** done
+- **Goal:** Fix the email login link so confirmation opens the Uncorked app with the redirect configured.
+
+**Done when:**
+- Tapping the confirmation email opens the Uncorked app instead of a blank 127.0.0.1 page
+- Includes uncorked:// scheme in app.json and emailRedirectTo in the signUp call
 
 ## Future ideas
 
