@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +15,17 @@ import brandMark from '../../assets/brand-mark.png';
 import { supabase } from '../lib/supabase';
 import { getBottomInset, getTopInset } from '../lib/safeArea';
 
+function mapSignUpError(err: unknown): string {
+  const msg = err instanceof Error ? err.message.toLowerCase() : '';
+  if (msg.includes('rate limit') || msg.includes('too many')) {
+    return 'Too many attempts. Please wait a moment and try again.';
+  }
+  if (msg.includes('password') && (msg.includes('weak') || msg.includes('length') || msg.includes('character'))) {
+    return 'Password does not meet security requirements. Please choose a stronger password.';
+  }
+  return 'Unable to create account right now. Please check your details or try signing in.';
+}
+
 export function AuthScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -24,8 +36,10 @@ export function AuthScreen() {
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(
     null
   );
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const handleAuth = async () => {
+    if (loading) return;
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail || !password) {
       setMessage({ text: 'Please enter both email and password.', isError: true });
@@ -76,11 +90,7 @@ export function AuthScreen() {
       }
     } catch (err) {
       setMessage({
-        text: isSignUp
-          ? err instanceof Error
-            ? err.message
-            : 'Unable to create account.'
-          : 'Invalid email or password.',
+        text: isSignUp ? mapSignUpError(err) : 'Invalid email or password.',
         isError: true,
       });
     } finally {
@@ -90,122 +100,155 @@ export function AuthScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={[
-        styles.container,
-        {
-          paddingTop: getTopInset() + 24,
-          paddingBottom: getBottomInset() + 24,
-        },
-      ]}
-      behavior="padding"
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: getTopInset() + 24,
+            paddingBottom: getBottomInset() + 24,
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-      <View style={styles.card}>
-        <Image source={brandMark} style={styles.logo} />
-        <Text style={styles.badge}>POCKET SOMMELIER & CELLAR</Text>
-        <Text style={styles.title}>Uncorked</Text>
-        <Text style={styles.subtitle}>
-          Snap any wine label to uncover its grape varietals, tasting profile, food
-          pairings, and log your personal ratings.
-        </Text>
-
-        {message && (
-          <View
-            style={[
-              styles.banner,
-              message.isError ? styles.bannerError : styles.bannerSuccess,
-            ]}
-          >
-            <Text style={styles.bannerText}>{message.text}</Text>
-          </View>
-        )}
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="you@example.com"
-            placeholderTextColor="#7A6268"
-            autoCapitalize="none"
-            keyboardType="email-address"
-            value={email}
-            onChangeText={setEmail}
+        <View style={styles.card}>
+          <Image
+            source={brandMark}
+            style={styles.logo}
+            accessibilityLabel="Uncorked logo"
           />
-        </View>
+          <Text style={styles.badge}>POCKET SOMMELIER & CELLAR</Text>
+          <Text style={styles.title}>Uncorked</Text>
+          <Text style={styles.subtitle}>
+            Snap any wine label to uncover its grape varietals, tasting profile, food
+            pairings, and log your personal ratings.
+          </Text>
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Password</Text>
-          <View style={styles.passwordRow}>
-            <TextInput
-              style={[styles.input, styles.passwordInput]}
-              placeholder="••••••••"
-              placeholderTextColor="#7A6268"
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={password}
-              onChangeText={setPassword}
-            />
-            <Pressable
-              style={styles.toggleButton}
-              onPress={() => setShowPassword((v) => !v)}
-              accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+          {message && (
+            <View
+              style={[
+                styles.banner,
+                message.isError ? styles.bannerError : styles.bannerSuccess,
+              ]}
+              accessibilityLiveRegion="polite"
             >
-              <Text style={styles.toggleText}>{showPassword ? 'Hide' : 'Show'}</Text>
-            </Pressable>
-          </View>
-        </View>
+              <Text style={styles.bannerText}>{message.text}</Text>
+            </View>
+          )}
 
-        {isSignUp && (
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Confirm password</Text>
+            <Text style={styles.label}>Email</Text>
             <TextInput
               style={styles.input}
-              placeholder="••••••••"
+              placeholder="you@example.com"
               placeholderTextColor="#7A6268"
-              secureTextEntry={!showPassword}
               autoCapitalize="none"
               autoCorrect={false}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
+              autoComplete="email"
+              textContentType="emailAddress"
+              keyboardType="email-address"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
+              accessibilityLabel="Email address"
+              value={email}
+              onChangeText={setEmail}
             />
           </View>
-        )}
 
-        <Pressable
-          style={[styles.primaryButton, loading && styles.buttonDisabled]}
-          onPress={handleAuth}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#FFF8F5" />
-          ) : (
-            <Text style={styles.primaryButtonText}>
-              {isSignUp ? 'Create Cellar Account' : 'Sign In to Cellar'}
-            </Text>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Password</Text>
+            <View style={styles.passwordRow}>
+              <TextInput
+                ref={passwordInputRef}
+                style={[styles.input, styles.passwordInput]}
+                placeholder="••••••••"
+                placeholderTextColor="#7A6268"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                textContentType={isSignUp ? 'newPassword' : 'password'}
+                returnKeyType={isSignUp ? 'next' : 'done'}
+                onSubmitEditing={isSignUp ? undefined : handleAuth}
+                accessibilityLabel="Password"
+                value={password}
+                onChangeText={setPassword}
+              />
+              <Pressable
+                style={styles.toggleButton}
+                onPress={() => setShowPassword((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              >
+                <Text style={styles.toggleText}>{showPassword ? 'Hide' : 'Show'}</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {isSignUp && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Confirm password</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="••••••••"
+                placeholderTextColor="#7A6268"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="new-password"
+                textContentType="newPassword"
+                returnKeyType="done"
+                onSubmitEditing={handleAuth}
+                accessibilityLabel="Confirm password"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+              />
+            </View>
           )}
-        </Pressable>
 
-        <Pressable
-          style={styles.switchButton}
-          onPress={() => {
-            setIsSignUp(!isSignUp);
-            setConfirmPassword('');
-            setMessage(null);
-          }}
-        >
-          <Text style={styles.switchText}>
-            {isSignUp
-              ? 'Already have an account? Sign In'
-              : 'New to Uncorked? Create an account'}
-          </Text>
-        </Pressable>
-      </View>
+          <Pressable
+            style={[styles.primaryButton, loading && styles.buttonDisabled]}
+            onPress={handleAuth}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel={isSignUp ? 'Create Cellar Account' : 'Sign In to Cellar'}
+            accessibilityState={{ disabled: loading, busy: loading }}
+          >
+            {loading ? (
+              <ActivityIndicator color="#FFF8F5" />
+            ) : (
+              <Text style={styles.primaryButtonText}>
+                {isSignUp ? 'Create Cellar Account' : 'Sign In to Cellar'}
+              </Text>
+            )}
+          </Pressable>
+
+          <Pressable
+            style={styles.switchButton}
+            onPress={() => {
+              setIsSignUp(!isSignUp);
+              setConfirmPassword('');
+              setMessage(null);
+            }}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isSignUp
+                ? 'Switch to Sign In'
+                : 'Switch to Create an account'
+            }
+          >
+            <Text style={styles.switchText}>
+              {isSignUp
+                ? 'Already have an account? Sign In'
+                : 'New to Uncorked? Create an account'}
+            </Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -215,11 +258,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12090C',
-    padding: 24,
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
+    paddingHorizontal: 24,
   },
   card: {
     backgroundColor: '#1E1116',
@@ -316,8 +359,10 @@ const styles = StyleSheet.create({
   primaryButton: {
     backgroundColor: '#9E2A3A',
     borderRadius: 14,
+    minHeight: 48,
     paddingVertical: 15,
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 8,
   },
   buttonDisabled: {
@@ -329,8 +374,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   switchButton: {
-    marginTop: 18,
+    marginTop: 10,
+    minHeight: 48,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   switchText: {
     color: '#D49B6A',

@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Image,
+  ListRenderItemInfo,
+  Platform,
   Pressable,
   RefreshControl,
   SafeAreaView,
@@ -18,7 +21,10 @@ import brandMark from './assets/brand-mark.png';
 import { supabase } from './src/lib/supabase';
 import { getBottomInset, getTopInset } from './src/lib/safeArea';
 import { getDrinkingWindowStatus } from './src/lib/drinkingWindow';
-import { resolveSignedBottlePhotoUrls } from './src/lib/wineVision';
+import {
+  clearSignedPhotoUrlCache,
+  resolveSignedBottlePhotoUrls,
+} from './src/lib/wineVision';
 import { WineLog, WineLogStatus, WineType } from './src/types/database';
 import { AuthScreen } from './src/components/AuthScreen';
 import { CorkyChatDrawer } from './src/components/CorkyChatDrawer';
@@ -48,8 +54,27 @@ const WINE_ACCENT_COLORS: Record<WineType, string> = {
   fortified: '#7B2D4E',
 };
 
+const MAX_CELLAR_LOGS = 500;
+const MODAL_SWAP_DELAY_MS = 260;
+
 type CollectionTab = 'cellar' | 'tasted' | 'wishlist' | 'all';
 type SortOption = 'recent' | 'rating' | 'price';
+
+interface IndexedWineLog {
+  log: WineLog;
+  effectiveStatus: WineLogStatus;
+  searchText: string;
+  createdAtMs: number;
+}
+
+interface BottleCardProps {
+  item: WineLog;
+  effectiveStatus: WineLogStatus;
+  isUpdating: boolean;
+  onSelect: (log: WineLog) => void;
+  onUncork: (log: WineLog) => void;
+  onMoveWishlist: (log: WineLog) => void;
+}
 
 function getEffectiveStatus(log: WineLog): WineLogStatus {
   if (log.status === 'wishlist') return 'wishlist';
@@ -57,12 +82,165 @@ function getEffectiveStatus(log: WineLog): WineLogStatus {
   return 'tasted';
 }
 
+const BottleCard = memo(function BottleCard({
+  item,
+  effectiveStatus,
+  isUpdating,
+  onSelect,
+  onUncork,
+  onMoveWishlist,
+}: BottleCardProps) {
+  const w = item.wines;
+  const accentColor = (w?.wine_type && WINE_ACCENT_COLORS[w.wine_type]) || '#9E2A3A';
+  const bottleLabel = [w?.vintage, w?.producer, w?.name].filter(Boolean).join(' ');
+
+  return (
+    <Pressable
+      style={[styles.bottleCard, { borderLeftColor: accentColor }]}
+      onPress={() => onSelect(item)}
+      accessibilityRole="button"
+      accessibilityLabel={`Open bottle ${bottleLabel || 'details'}`}
+    >
+      {item.photo_url ? (
+        <Image source={{ uri: item.photo_url }} style={styles.bottleThumb} />
+      ) : (
+        <View style={styles.bottlePlaceholder}>
+          <Text style={styles.bottlePlaceholderEmoji}>🍾</Text>
+        </View>
+      )}
+
+      <View style={styles.bottleCardBody}>
+        <View style={styles.bottleTopLine}>
+          <Text style={styles.bottleProducer} numberOfLines={1}>
+            {w?.producer}
+          </Text>
+          <View style={styles.cardTopBadges}>
+            {effectiveStatus === 'cellar' && (
+              <View style={styles.stockBadge}>
+                <Text style={styles.stockBadgeText}>
+                  🍾 {item.bottles_on_hand} on hand
+                </Text>
+              </View>
+            )}
+            {effectiveStatus === 'wishlist' && (
+              <View style={styles.wishlistBadge}>
+                <Text style={styles.wishlistBadgeText}>🔖 Wishlist</Text>
+              </View>
+            )}
+            {item.rating != null && (
+              <View style={styles.ratingBadge}>
+                <Text style={styles.ratingBadgeText}>
+                  ★ {Number(item.rating).toFixed(1)}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {effectiveStatus === 'cellar' &&
+          (() => {
+            const st = getDrinkingWindowStatus(w?.drinking_window);
+            const label =
+              st === 'in_window'
+                ? '✅ Ready'
+                : st === 'entering'
+                  ? '🔜 Soon'
+                  : st === 'aging'
+                    ? '⏳ Aging'
+                    : null;
+            return label ? (
+              <View style={[styles.stockBadge, { alignSelf: 'flex-start', marginBottom: 2 }]}>
+                <Text style={styles.stockBadgeText}>{label}</Text>
+              </View>
+            ) : null;
+          })()}
+
+        <Text style={styles.bottleName} numberOfLines={1}>
+          {w?.vintage ? `${w.vintage} ` : ''}
+          {w?.name}
+        </Text>
+
+        <Text style={styles.bottleMeta} numberOfLines={1}>
+          {[w?.wine_type?.toUpperCase(), w?.region || w?.country, w?.varietals?.[0]]
+            .filter(Boolean)
+            .join(' • ')}
+        </Text>
+
+        <View style={styles.cardBottomRow}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            {item.flavor_tags && item.flavor_tags.length > 0 ? (
+              <View style={styles.miniTagsRow}>
+                {item.flavor_tags.slice(0, 3).map((tag, idx) => (
+                  <View key={`${tag}-${idx}`} style={styles.userMiniTag}>
+                    <Text style={styles.userMiniTagText}>{tag}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : item.tasting_notes ? (
+              <Text style={styles.bottleNotes} numberOfLines={2}>
+                “{item.tasting_notes}”
+              </Text>
+            ) : w?.tasting_notes?.length ? (
+              <View style={styles.miniTagsRow}>
+                {w.tasting_notes.slice(0, 3).map((note, idx) => (
+                  <View key={`${note}-${idx}`} style={styles.miniTag}>
+                    <Text style={styles.miniTagText}>{note}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          {effectiveStatus === 'cellar' && (
+            <Pressable
+              style={styles.cardQuickUncorkBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Uncork ${bottleLabel || 'bottle'}`}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onUncork(item);
+              }}
+            >
+              <Text style={styles.cardQuickUncorkText}>🍾 Uncork</Text>
+            </Pressable>
+          )}
+
+          {effectiveStatus === 'wishlist' && (
+            <Pressable
+              style={[
+                styles.cardQuickBoughtBtn,
+                isUpdating && { opacity: 0.5 },
+              ]}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              disabled={isUpdating}
+              accessibilityRole="button"
+              accessibilityLabel={`Mark ${bottleLabel || 'bottle'} as bought`}
+              accessibilityState={{ disabled: isUpdating, busy: isUpdating }}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onMoveWishlist(item);
+              }}
+            >
+              <Text style={styles.cardQuickBoughtText}>
+                {isUpdating ? '...' : '+ Bought'}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    </Pressable>
+  );
+});
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   const [logs, setLogs] = useState<WineLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [collectionTab, setCollectionTab] = useState<CollectionTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<'all' | WineType>('all');
@@ -76,51 +254,185 @@ export default function App() {
   const [uncorkLog, setUncorkLog] = useState<WineLog | null>(null);
   const [quickUpdatingId, setQuickUpdatingId] = useState<number | null>(null);
 
+  const fetchSeqRef = useRef(0);
+  const prevUserIdRef = useRef<string | null>(null);
+  const modalSwapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appStateRef = useRef(AppState.currentState);
+
+  const clearPendingModalSwap = useCallback(() => {
+    if (modalSwapTimerRef.current) {
+      clearTimeout(modalSwapTimerRef.current);
+      modalSwapTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleAfterModalClose = useCallback(
+    (fn: () => void) => {
+      clearPendingModalSwap();
+      modalSwapTimerRef.current = setTimeout(() => {
+        modalSwapTimerRef.current = null;
+        fn();
+      }, MODAL_SWAP_DELAY_MS);
+    },
+    [clearPendingModalSwap]
+  );
+
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      setSession(currentSession);
-      setAuthLoading(false);
-    });
+    return () => {
+      clearPendingModalSwap();
+    };
+  }, [clearPendingModalSwap]);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadSession = async () => {
+      try {
+        const {
+          data: { session: currentSession },
+        } = await supabase.auth.getSession();
+        if (active) {
+          setSession(currentSession);
+        }
+      } catch {
+        if (active) {
+          setSession(null);
+        }
+      } finally {
+        if (active) {
+          setAuthLoading(false);
+        }
+      }
+    };
+
+    loadSession();
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active) return;
       setSession(nextSession);
+      setAuthLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const fetchCellarLogs = useCallback(async () => {
-    if (!session?.user?.id) return;
-    setLoadingLogs(true);
-    try {
-      const { data, error } = await supabase
-        .from('wine_logs')
-        .select('*, wines(*)')
-        .eq('user_id', session.user.id)
-        .order('created_at', { ascending: false });
+  const userId = session?.user?.id ?? null;
 
-      if (!error && data) {
+  const fetchCellarLogs = useCallback(
+    async (forceRefreshPhotos = false) => {
+      if (!userId) return;
+      const reqSeq = ++fetchSeqRef.current;
+      setLoadingLogs(true);
+      setFetchError(null);
+      try {
+        const { data, error } = await supabase
+          .from('wine_logs')
+          .select('*, wines(*)')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(MAX_CELLAR_LOGS);
+
+        if (reqSeq !== fetchSeqRef.current) return;
+
+        if (error) {
+          setFetchError(
+            error.message || 'Unable to load your cellar right now.'
+          );
+          return;
+        }
+
         const withSignedPhotos = await resolveSignedBottlePhotoUrls(
-          data as unknown as WineLog[]
+          data ?? [],
+          { forceRefresh: forceRefreshPhotos }
         );
-        setLogs(withSignedPhotos);
-      }
-    } finally {
-      setLoadingLogs(false);
-    }
-  }, [session?.user?.id]);
 
+        if (reqSeq !== fetchSeqRef.current) return;
+        setLogs(withSignedPhotos);
+      } catch (err) {
+        if (reqSeq !== fetchSeqRef.current) return;
+        setFetchError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load your cellar right now.'
+        );
+      } finally {
+        if (reqSeq === fetchSeqRef.current) {
+          setLoadingLogs(false);
+        }
+      }
+    },
+    [userId]
+  );
+
+  // Reset all user-scoped state on sign-out or account switch, and fetch on sign-in.
   useEffect(() => {
-    if (session?.user?.id) {
+    if (prevUserIdRef.current !== userId) {
+      fetchSeqRef.current += 1;
+      clearPendingModalSwap();
+      clearSignedPhotoUrlCache();
+      setLogs([]);
+      setLoadingLogs(false);
+      setFetchError(null);
+      setMutationError(null);
+      setSelectedLog(null);
+      setUncorkLog(null);
+      setScanModalOpen(false);
+      setCorkyDrawerOpen(false);
+      setQuickUpdatingId(null);
+      setCollectionTab('all');
+      setSearchQuery('');
+      setSelectedType('all');
+      setSortBy('recent');
+      prevUserIdRef.current = userId;
+    }
+
+    if (userId) {
       fetchCellarLogs();
     }
-  }, [session?.user?.id, fetchCellarLogs]);
+  }, [userId, fetchCellarLogs, clearPendingModalSwap]);
+
+  // Keep open detail / uncork modal props synchronized with refreshed cellar rows.
+  useEffect(() => {
+    setSelectedLog((prev) =>
+      prev ? logs.find((item) => item.id === prev.id) ?? null : null
+    );
+    setUncorkLog((prev) =>
+      prev ? logs.find((item) => item.id === prev.id) ?? null : null
+    );
+  }, [logs]);
+
+  // Re-sign expired bottle photo URLs seamlessly when returning from background.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const wasBackground = appStateRef.current === 'background';
+      appStateRef.current = nextState;
+      if (wasBackground && nextState === 'active' && userId) {
+        setLogs((prev) => {
+          if (prev.length === 0) return prev;
+          resolveSignedBottlePhotoUrls(prev)
+            .then((refreshed) => {
+              setLogs((current) => (current === prev ? refreshed : current));
+            })
+            .catch(() => {
+              // ignore silent background refresh failures
+            });
+          return prev;
+        });
+      }
+    });
+    return () => sub.remove();
+  }, [userId]);
 
   const handleMoveWishlistToCellar = useCallback(
     async (item: WineLog) => {
+      if (!userId) return;
       setQuickUpdatingId(item.id);
+      setMutationError(null);
       try {
         const { error } = await supabase
           .from('wine_logs')
@@ -129,59 +441,87 @@ export default function App() {
             bottles_on_hand: 1,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', item.id);
+          .eq('id', item.id)
+          .eq('user_id', userId);
 
-        if (!error) {
-          await fetchCellarLogs();
+        if (error) {
+          setMutationError(
+            error.message || 'Could not move bottle to your cellar.'
+          );
+          return;
         }
+
+        await fetchCellarLogs();
+      } catch (err) {
+        setMutationError(
+          err instanceof Error
+            ? err.message
+            : 'Could not move bottle to your cellar.'
+        );
       } finally {
         setQuickUpdatingId(null);
       }
     },
-    [fetchCellarLogs]
+    [userId, fetchCellarLogs]
   );
 
-  const filteredLogs = useMemo(() => {
+  const indexedLogs = useMemo<IndexedWineLog[]>(() => {
+    return logs.map((log) => {
+      const w = log.wines;
+      const searchText = [
+        w?.producer,
+        w?.name,
+        w?.region,
+        w?.country,
+        ...(w?.varietals || []),
+        ...(log.flavor_tags || []),
+        log.tasting_notes,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return {
+        log,
+        effectiveStatus: getEffectiveStatus(log),
+        searchText,
+        createdAtMs: new Date(log.created_at).getTime() || 0,
+      };
+    });
+  }, [logs]);
+
+  const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return logs
-      .filter((item) => {
+    return indexedLogs
+      .filter((entry) => {
         if (
           collectionTab !== 'all' &&
-          getEffectiveStatus(item) !== collectionTab
+          entry.effectiveStatus !== collectionTab
         ) {
           return false;
         }
-        if (selectedType !== 'all' && item.wines?.wine_type !== selectedType) {
+        if (
+          selectedType !== 'all' &&
+          entry.log.wines?.wine_type !== selectedType
+        ) {
           return false;
         }
-        if (!q) return true;
-        const w = item.wines;
-        const haystack = [
-          w?.producer,
-          w?.name,
-          w?.region,
-          w?.country,
-          ...(w?.varietals || []),
-          ...(item.flavor_tags || []),
-          item.tasting_notes,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(q);
+        if (q && !entry.searchText.includes(q)) {
+          return false;
+        }
+        return true;
       })
       .sort((a, b) => {
         if (sortBy === 'rating') {
-          return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+          return (Number(b.log.rating) || 0) - (Number(a.log.rating) || 0);
         }
         if (sortBy === 'price') {
-          return (Number(b.price_paid) || 0) - (Number(a.price_paid) || 0);
+          return (
+            (Number(b.log.price_paid) || 0) - (Number(a.log.price_paid) || 0)
+          );
         }
-        return (
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
+        return b.createdAtMs - a.createdAtMs;
       });
-  }, [logs, collectionTab, searchQuery, selectedType, sortBy]);
+  }, [indexedLogs, collectionTab, searchQuery, selectedType, sortBy]);
 
   const windowGroups = useMemo(() => {
     const ready: WineLog[] = [];
@@ -212,36 +552,38 @@ export default function App() {
     let tastedCount = 0;
     let wishlistCount = 0;
     let bottlesOnHandTotal = 0;
+    let ratingSum = 0;
+    let ratingCount = 0;
+    const topVarietalMap = new Map<string, number>();
 
-    logs.forEach((l) => {
-      const s = getEffectiveStatus(l);
+    for (const entry of indexedLogs) {
+      const s = entry.effectiveStatus;
+      const l = entry.log;
       if (s === 'wishlist') {
         wishlistCount += 1;
-      } else {
-        if (s === 'cellar') {
-          cellarCount += 1;
-        } else {
-          tastedCount += 1;
-        }
-        bottlesOnHandTotal += l.bottles_on_hand ?? 0;
+        continue;
       }
-    });
 
-    const nonWishlist = logs.filter((l) => getEffectiveStatus(l) !== 'wishlist');
-    const rated = nonWishlist.filter((l) => l.rating != null);
-    const avgRating =
-      rated.length > 0
-        ? (
-            rated.reduce((sum, l) => sum + Number(l.rating || 0), 0) /
-            rated.length
-          ).toFixed(1)
-        : '—';
-    const topVarietalMap = new Map<string, number>();
-    nonWishlist.forEach((l) => {
-      (l.wines?.varietals || []).forEach((v) => {
-        topVarietalMap.set(v, (topVarietalMap.get(v) || 0) + 1);
-      });
-    });
+      if (s === 'cellar') {
+        cellarCount += 1;
+      } else {
+        tastedCount += 1;
+      }
+      bottlesOnHandTotal += l.bottles_on_hand ?? 0;
+
+      if (l.rating != null) {
+        ratingSum += Number(l.rating) || 0;
+        ratingCount += 1;
+      }
+
+      const varietals = l.wines?.varietals;
+      if (varietals) {
+        for (const v of varietals) {
+          topVarietalMap.set(v, (topVarietalMap.get(v) || 0) + 1);
+        }
+      }
+    }
+
     let topVarietal = '—';
     let maxCount = 0;
     topVarietalMap.forEach((count, varietal) => {
@@ -250,19 +592,80 @@ export default function App() {
         topVarietal = varietal;
       }
     });
+
     return {
-      total: logs.length,
+      total: indexedLogs.length,
       bottlesOnHandTotal,
-      avgRating,
+      avgRating: ratingCount > 0 ? (ratingSum / ratingCount).toFixed(1) : '—',
       topVarietal,
       counts: {
         cellar: cellarCount,
         tasted: tastedCount,
         wishlist: wishlistCount,
-        all: logs.length,
+        all: indexedLogs.length,
       },
     };
-  }, [logs]);
+  }, [indexedLogs]);
+
+  const handleSelectLog = useCallback((log: WineLog) => {
+    setSelectedLog(log);
+  }, []);
+
+  const handleOpenUncork = useCallback((log: WineLog) => {
+    setUncorkLog(log);
+  }, []);
+
+  const renderBottleItem = useCallback(
+    ({ item }: ListRenderItemInfo<IndexedWineLog>) => (
+      <BottleCard
+        item={item.log}
+        effectiveStatus={item.effectiveStatus}
+        isUpdating={quickUpdatingId === item.log.id}
+        onSelect={handleSelectLog}
+        onUncork={handleOpenUncork}
+        onMoveWishlist={handleMoveWishlistToCellar}
+      />
+    ),
+    [
+      quickUpdatingId,
+      handleSelectLog,
+      handleOpenUncork,
+      handleMoveWishlistToCellar,
+    ]
+  );
+
+  const keyExtractor = useCallback(
+    (entry: IndexedWineLog) => String(entry.log.id),
+    []
+  );
+
+  const handleRefresh = useCallback(() => {
+    fetchCellarLogs(true);
+  }, [fetchCellarLogs]);
+
+  const handleSaved = useCallback(() => {
+    fetchCellarLogs(false);
+  }, [fetchCellarLogs]);
+
+  const handleOpenBottleFromCorky = useCallback(
+    (log: WineLog) => {
+      setCorkyDrawerOpen(false);
+      scheduleAfterModalClose(() => {
+        setSelectedLog(log);
+      });
+    },
+    [scheduleAfterModalClose]
+  );
+
+  const handleUncorkFromDetail = useCallback(
+    (targetLog: WineLog) => {
+      setSelectedLog(null);
+      scheduleAfterModalClose(() => {
+        setUncorkLog(targetLog);
+      });
+    },
+    [scheduleAfterModalClose]
+  );
 
   if (authLoading) {
     return (
@@ -281,6 +684,8 @@ export default function App() {
     );
   }
 
+  const activeError = mutationError || (logs.length > 0 ? fetchError : null);
+
   return (
     <SafeAreaView style={[styles.container, { paddingTop: getTopInset() }]}>
       <StatusBar barStyle="light-content" />
@@ -298,12 +703,18 @@ export default function App() {
           <Pressable
             style={styles.signOutButton}
             onPress={() => setPalateOpen(true)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Open palate profile"
           >
             <Text style={styles.signOutText}>👅 Palate</Text>
           </Pressable>
           <Pressable
             style={styles.signOutButton}
             onPress={() => supabase.auth.signOut()}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Sign out"
           >
             <Text style={styles.signOutText}>Sign Out</Text>
           </Pressable>
@@ -328,9 +739,13 @@ export default function App() {
         </View>
       </View>
 
-      {/* Segmented Collection Bar */}
+      {/* Segmented Collection Bar (horizontally scrollable so tabs never truncate) */}
       <View style={styles.collectionBarWrapper}>
-        <View style={styles.collectionBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.collectionBar}
+        >
           {(
             [
               { key: 'cellar', label: `In Cellar (${stats.counts.cellar})` },
@@ -348,20 +763,23 @@ export default function App() {
                   active && styles.collectionTabActive,
                 ]}
                 onPress={() => setCollectionTab(tab.key)}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="tab"
+                accessibilityLabel={tab.label}
+                accessibilityState={{ selected: active }}
               >
                 <Text
                   style={[
                     styles.collectionTabText,
                     active && styles.collectionTabTextActive,
                   ]}
-                  numberOfLines={1}
                 >
                   {tab.label}
                 </Text>
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
 
       {/* Search & Filters */}
@@ -372,6 +790,7 @@ export default function App() {
           placeholderTextColor="#7A6268"
           value={searchQuery}
           onChangeText={setSearchQuery}
+          accessibilityLabel="Search cellar bottles"
         />
 
         <ScrollView
@@ -386,6 +805,10 @@ export default function App() {
                 key={tab.key}
                 style={[styles.filterChip, active && styles.filterChipActive]}
                 onPress={() => setSelectedType(tab.key)}
+                hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Filter by ${tab.label}`}
+                accessibilityState={{ selected: active }}
               >
                 <Text
                   style={[
@@ -402,41 +825,78 @@ export default function App() {
 
         <View style={styles.sortRow}>
           <Text style={styles.sortLabel}>
-            Showing {filteredLogs.length} bottle
-            {filteredLogs.length === 1 ? '' : 's'}
+            Showing {filteredEntries.length} bottle
+            {filteredEntries.length === 1 ? '' : 's'}
           </Text>
           <View style={styles.sortPills}>
-            {(['recent', 'rating', 'price'] as SortOption[]).map((option) => (
-              <Pressable
-                key={option}
-                onPress={() => setSortBy(option)}
-                style={[
-                  styles.sortPill,
-                  sortBy === option && styles.sortPillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sortPillText,
-                    sortBy === option && styles.sortPillTextActive,
-                  ]}
+            {(['recent', 'rating', 'price'] as SortOption[]).map((option) => {
+              const label =
+                option === 'recent'
+                  ? 'Recent'
+                  : option === 'rating'
+                  ? 'Top Rated'
+                  : 'Price';
+              const active = sortBy === option;
+              return (
+                <Pressable
+                  key={option}
+                  onPress={() => setSortBy(option)}
+                  style={[styles.sortPill, active && styles.sortPillActive]}
+                  hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Sort by ${label}`}
+                  accessibilityState={{ selected: active }}
                 >
-                  {option === 'recent'
-                    ? 'Recent'
-                    : option === 'rating'
-                    ? 'Top Rated'
-                    : 'Price'}
-                </Text>
-              </Pressable>
-            ))}
+                  <Text
+                    style={[
+                      styles.sortPillText,
+                      active && styles.sortPillTextActive,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       </View>
 
+      {activeError && (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorBannerText} numberOfLines={2}>
+            {activeError}
+          </Text>
+          <Pressable
+            onPress={() => {
+              if (mutationError) {
+                setMutationError(null);
+              } else {
+                fetchCellarLogs();
+              }
+            }}
+            style={styles.errorRetryBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={mutationError ? 'Dismiss error' : 'Retry loading cellar'}
+          >
+            <Text style={styles.errorRetryText}>
+              {mutationError ? 'Dismiss' : 'Retry'}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       {/* Cellar Bottle List */}
       <FlatList
-        data={filteredLogs}
-        keyExtractor={(item) => String(item.id)}
+        data={filteredEntries}
+        keyExtractor={keyExtractor}
+        renderItem={renderBottleItem}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={[
           styles.listContent,
           { paddingBottom: getBottomInset() + 100 },
@@ -444,7 +904,7 @@ export default function App() {
         refreshControl={
           <RefreshControl
             refreshing={loadingLogs}
-            onRefresh={fetchCellarLogs}
+            onRefresh={handleRefresh}
             tintColor="#E5A93C"
           />
         }
@@ -472,159 +932,32 @@ export default function App() {
           ) : undefined
         }
         ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyEmoji}>🍷</Text>
-            <Text style={styles.emptyTitle}>Your cellar awaits</Text>
-            <Text style={styles.emptySubtitle}>
-              Tap “Scan Bottle” below to snap a photo of a wine label. Gemini
-              Vision will extract the producer, vintage, grape varietals, and
-              sommelier tasting profile automatically.
-            </Text>
-          </View>
+          fetchError ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyEmoji}>⚠️</Text>
+              <Text style={styles.emptyTitle}>Could not load cellar</Text>
+              <Text style={styles.emptySubtitle}>{fetchError}</Text>
+              <Pressable
+                style={styles.emptyRetryButton}
+                onPress={handleRefresh}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading cellar"
+              >
+                <Text style={styles.emptyRetryText}>Try Again</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyEmoji}>🍷</Text>
+              <Text style={styles.emptyTitle}>Your cellar awaits</Text>
+              <Text style={styles.emptySubtitle}>
+                Tap “Scan Bottle” below to snap a photo of a wine label. Gemini
+                Vision will extract the producer, vintage, grape varietals, and
+                sommelier tasting profile automatically.
+              </Text>
+            </View>
+          )
         }
-        renderItem={({ item }) => {
-          const w = item.wines;
-          const effectiveStatus = getEffectiveStatus(item);
-          const accentColor =
-            WINE_ACCENT_COLORS[w?.wine_type as WineType] || '#9E2A3A';
-          const isUpdating = quickUpdatingId === item.id;
-
-          return (
-            <Pressable
-              style={[styles.bottleCard, { borderLeftColor: accentColor }]}
-              onPress={() => setSelectedLog(item)}
-            >
-              {item.photo_url ? (
-                <Image
-                  source={{ uri: item.photo_url }}
-                  style={styles.bottleThumb}
-                />
-              ) : (
-                <View style={styles.bottlePlaceholder}>
-                  <Text style={styles.bottlePlaceholderEmoji}>🍾</Text>
-                </View>
-              )}
-
-              <View style={styles.bottleCardBody}>
-                <View style={styles.bottleTopLine}>
-                  <Text style={styles.bottleProducer} numberOfLines={1}>
-                    {w?.producer}
-                  </Text>
-                  <View style={styles.cardTopBadges}>
-                    {effectiveStatus === 'cellar' && (
-                      <View style={styles.stockBadge}>
-                        <Text style={styles.stockBadgeText}>
-                          🍾 {item.bottles_on_hand} on hand
-                        </Text>
-                      </View>
-                    )}
-                    {effectiveStatus === 'wishlist' && (
-                      <View style={styles.wishlistBadge}>
-                        <Text style={styles.wishlistBadgeText}>🔖 Wishlist</Text>
-                      </View>
-                    )}
-                    {item.rating != null && (
-                      <View style={styles.ratingBadge}>
-                        <Text style={styles.ratingBadgeText}>
-                          ★ {Number(item.rating).toFixed(1)}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-
-                {effectiveStatus === 'cellar' &&
-                  (() => {
-                    const st = getDrinkingWindowStatus(w?.drinking_window);
-                    const label =
-                      st === 'in_window'
-                        ? '✅ Ready'
-                        : st === 'entering'
-                          ? '🔜 Soon'
-                          : st === 'aging'
-                            ? '⏳ Aging'
-                            : null;
-                    return label ? (
-                      <View style={[styles.stockBadge, { alignSelf: 'flex-start', marginBottom: 2 }]}>
-                        <Text style={styles.stockBadgeText}>{label}</Text>
-                      </View>
-                    ) : null;
-                  })()}
-
-                <Text style={styles.bottleName} numberOfLines={1}>
-                  {w?.vintage ? `${w.vintage} ` : ''}
-                  {w?.name}
-                </Text>
-
-                <Text style={styles.bottleMeta} numberOfLines={1}>
-                  {[
-                    w?.wine_type?.toUpperCase(),
-                    w?.region || w?.country,
-                    w?.varietals?.[0],
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')}
-                </Text>
-
-                <View style={styles.cardBottomRow}>
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    {item.flavor_tags && item.flavor_tags.length > 0 ? (
-                      <View style={styles.miniTagsRow}>
-                        {item.flavor_tags.slice(0, 3).map((tag, idx) => (
-                          <View key={idx} style={styles.userMiniTag}>
-                            <Text style={styles.userMiniTagText}>{tag}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : item.tasting_notes ? (
-                      <Text style={styles.bottleNotes} numberOfLines={2}>
-                        “{item.tasting_notes}”
-                      </Text>
-                    ) : w?.tasting_notes?.length ? (
-                      <View style={styles.miniTagsRow}>
-                        {w.tasting_notes.slice(0, 3).map((note, idx) => (
-                          <View key={idx} style={styles.miniTag}>
-                            <Text style={styles.miniTagText}>{note}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
-                  </View>
-
-                  {effectiveStatus === 'cellar' && (
-                    <Pressable
-                      style={styles.cardQuickUncorkBtn}
-                      onPress={(e) => {
-                        e?.stopPropagation?.();
-                        setUncorkLog(item);
-                      }}
-                    >
-                      <Text style={styles.cardQuickUncorkText}>🍾 Uncork</Text>
-                    </Pressable>
-                  )}
-
-                  {effectiveStatus === 'wishlist' && (
-                    <Pressable
-                      style={[
-                        styles.cardQuickBoughtBtn,
-                        isUpdating && { opacity: 0.5 },
-                      ]}
-                      disabled={isUpdating}
-                      onPress={(e) => {
-                        e?.stopPropagation?.();
-                        handleMoveWishlistToCellar(item);
-                      }}
-                    >
-                      <Text style={styles.cardQuickBoughtText}>
-                        {isUpdating ? '...' : '+ Bought'}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-            </Pressable>
-          );
-        }}
       />
 
       {/* Floating Action Bar: Scan Bottle + Ask Corky */}
@@ -632,6 +965,8 @@ export default function App() {
         <Pressable
           style={styles.fab}
           onPress={() => setScanModalOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Scan bottle"
         >
           <Text style={styles.fabIcon}>📷</Text>
           <Text style={styles.fabText} numberOfLines={1}>Scan Bottle</Text>
@@ -648,6 +983,8 @@ export default function App() {
         <Pressable
           style={styles.corkyFab}
           onPress={() => setCorkyDrawerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Ask Corky sommelier"
         >
           <Text style={styles.fabIcon}>🍷</Text>
           <Text style={styles.corkyFabText} numberOfLines={1}>Ask Corky</Text>
@@ -665,7 +1002,7 @@ export default function App() {
             : 'cellar'
         }
         onClose={() => setScanModalOpen(false)}
-        onSaved={fetchCellarLogs}
+        onSaved={handleSaved}
       />
 
       <PalateModal
@@ -684,31 +1021,21 @@ export default function App() {
         userId={session.user.id}
         logs={logs}
         onClose={() => setCorkyDrawerOpen(false)}
-        onOpenBottle={(log) => {
-          // Close the drawer first so the two native modals don't overlap.
-          setCorkyDrawerOpen(false);
-          setSelectedLog(log);
-        }}
-        onCellarChanged={fetchCellarLogs}
+        onOpenBottle={handleOpenBottleFromCorky}
+        onCellarChanged={handleSaved}
       />
 
       <WineDetailModal
         log={selectedLog}
         onClose={() => setSelectedLog(null)}
-        onUpdated={() => {
-          fetchCellarLogs();
-          setSelectedLog(null);
-        }}
-        onUncorkRequest={(targetLog) => {
-          setSelectedLog(null);
-          setUncorkLog(targetLog);
-        }}
+        onUpdated={handleSaved}
+        onUncorkRequest={handleUncorkFromDetail}
       />
 
       <UncorkTastingModal
         log={uncorkLog}
         onClose={() => setUncorkLog(null)}
-        onUncorked={fetchCellarLogs}
+        onUncorked={handleSaved}
       />
     </SafeAreaView>
   );
@@ -767,8 +1094,10 @@ const styles = StyleSheet.create({
   },
   signOutButton: {
     backgroundColor: '#1E1116',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: 40,
+    justifyContent: 'center',
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#382028',
@@ -790,6 +1119,7 @@ const styles = StyleSheet.create({
   },
   collectionBar: {
     flexDirection: 'row',
+    flexGrow: 1,
     backgroundColor: '#1A0E12',
     borderRadius: 14,
     padding: 4,
@@ -798,18 +1128,20 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   collectionTab: {
-    flex: 1,
+    flexGrow: 1,
+    minHeight: 40,
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 12,
     borderRadius: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   collectionTabActive: {
     backgroundColor: '#9E2A3A',
   },
   collectionTabText: {
     color: '#B89FA5',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   collectionTabTextActive: {
@@ -864,7 +1196,9 @@ const styles = StyleSheet.create({
   filterChip: {
     backgroundColor: '#1A0E12',
     paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingVertical: 9,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: 18,
     borderWidth: 1,
     borderColor: '#321B22',
@@ -899,7 +1233,9 @@ const styles = StyleSheet.create({
   },
   sortPill: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 7,
+    minHeight: 32,
+    justifyContent: 'center',
     borderRadius: 8,
     backgroundColor: '#1A0E12',
   },
@@ -913,6 +1249,37 @@ const styles = StyleSheet.create({
   },
   sortPillTextActive: {
     color: '#E5A93C',
+    fontWeight: '700',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(220, 62, 72, 0.16)',
+    borderWidth: 1,
+    borderColor: '#DC3E48',
+  },
+  errorBannerText: {
+    flex: 1,
+    color: '#FFD9DC',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  errorRetryBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#3A1820',
+  },
+  errorRetryText: {
+    color: '#FFF8F5',
+    fontSize: 12,
     fontWeight: '700',
   },
   listContent: {
@@ -944,6 +1311,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
+  },
+  emptyRetryButton: {
+    marginTop: 16,
+    backgroundColor: '#9E2A3A',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D65A6B',
+  },
+  emptyRetryText: {
+    color: '#FFF8F5',
+    fontSize: 14,
+    fontWeight: '700',
   },
   bottleCard: {
     flexDirection: 'row',
@@ -1108,8 +1491,10 @@ const styles = StyleSheet.create({
   },
   cardQuickUncorkBtn: {
     backgroundColor: '#9E2A3A',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    minHeight: 32,
+    justifyContent: 'center',
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#D65A6B',
@@ -1121,8 +1506,10 @@ const styles = StyleSheet.create({
   },
   cardQuickBoughtBtn: {
     backgroundColor: '#241813',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    minHeight: 32,
+    justifyContent: 'center',
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#E5A93C',
@@ -1150,6 +1537,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#9E2A3A',
     paddingHorizontal: 12,
     paddingVertical: 13,
+    minHeight: 48,
     borderRadius: 30,
     borderWidth: 1,
     borderColor: '#D65A6B',
@@ -1163,6 +1551,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#24141B',
     paddingHorizontal: 12,
     paddingVertical: 13,
+    minHeight: 48,
     borderRadius: 30,
     borderWidth: 1.5,
     borderColor: '#E5A93C',
