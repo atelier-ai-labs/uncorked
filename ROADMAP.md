@@ -245,6 +245,15 @@ Items marked `planned` are approved work, `done` items have shipped, and `blocke
 - Tapping the confirmation email opens the Uncorked app instead of a blank 127.0.0.1 page
 - Includes uncorked:// scheme in app.json and emailRedirectTo in the signUp call
 
+#### UNC-016 — Wishlist for bottles I want to try
+
+- **Status:** canceled
+- **Priority:** P2
+- **Goal:** A wishlist for bottles I want to try
+
+**Done when:**
+- I can add a bottle to it and see the list
+
 ## Future ideas
 
 - **Profiles and friendships:** People can have a profile and add friends, while personal cellars stay private by default.
