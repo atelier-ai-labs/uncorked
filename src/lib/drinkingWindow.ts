@@ -1,6 +1,6 @@
 export type DrinkingWindowStatus =
   | 'in_window' // currently inside the window
-  | 'entering' // window opens within ENTERING_YEARS
+  | 'opening_soon' // window opens within ENTERING_YEARS
   | 'aging' // window opens further out: meant for long aging
   | 'past' // window has closed
   | 'unknown';
@@ -34,7 +34,7 @@ export function getDrinkingWindowStatus(
   if (!win) return 'unknown';
   const year = now.getFullYear();
   if (year < win.start) {
-    return win.start - year <= ENTERING_YEARS ? 'entering' : 'aging';
+    return win.start - year <= ENTERING_YEARS ? 'opening_soon' : 'aging';
   }
   if (win.end != null && year > win.end) return 'past';
   return 'in_window';
