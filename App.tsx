@@ -143,7 +143,7 @@ const BottleCard = memo(function BottleCard({
             const label =
               st === 'in_window'
                 ? '✅ Ready'
-                : st === 'entering'
+                : st === 'opening_soon'
                   ? '🔜 Soon'
                   : st === 'aging'
                     ? '⏳ Aging'
@@ -529,7 +529,7 @@ export default function App() {
     logs.forEach((l) => {
       if (getEffectiveStatus(l) !== 'cellar') return;
       const st = getDrinkingWindowStatus(l.wines?.drinking_window);
-      if (st === 'in_window' || st === 'entering') ready.push(l);
+      if (st === 'in_window' || st === 'opening_soon') ready.push(l);
       else if (st === 'aging') aging.push(l);
     });
     return { ready, aging };
@@ -540,7 +540,7 @@ export default function App() {
       <Text style={styles.windowRow} numberOfLines={1}>
         {l.wines?.vintage ? `${l.wines.vintage} ` : ''}
         {l.wines?.producer} {l.wines?.name} · {l.wines?.drinking_window}
-        {getDrinkingWindowStatus(l.wines?.drinking_window) === 'entering'
+        {getDrinkingWindowStatus(l.wines?.drinking_window) === 'opening_soon'
           ? ' (opening soon)'
           : ''}
       </Text>
