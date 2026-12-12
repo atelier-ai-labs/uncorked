@@ -8,7 +8,8 @@ export const MIN_VALUE_RATING = 3.5;
 
 export interface CountEntry {
   label: string;
-  count: number;
+  /** How many logged bottles carry this label. */
+  bottles: number;
 }
 
 export interface ValueEntry {
@@ -34,8 +35,8 @@ function tally(values: (string | null | undefined)[]): CountEntry[] {
     if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts.entries()]
-    .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    .map(([label, bottles]) => ({ label, bottles }))
+    .sort((a, b) => b.bottles - a.bottles || a.label.localeCompare(b.label));
 }
 
 export function computePalateStats(logs: WineLog[]): PalateStats {
