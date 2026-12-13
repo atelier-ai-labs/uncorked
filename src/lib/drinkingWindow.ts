@@ -34,7 +34,7 @@ export function getDrinkingWindowStatus(
   if (!win) return 'unknown';
   const year = now.getFullYear();
   if (year < win.start) {
-    return win.start - year < ENTERING_YEARS ? 'opening_soon' : 'aging';
+    return win.start - year <= ENTERING_YEARS ? 'opening_soon' : 'aging';
   }
   if (win.end != null && year > win.end) return 'past';
   return 'in_window';
