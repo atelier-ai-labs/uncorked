@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../lib/supabase';
-import { getBottomInset, getTopInset } from '../lib/safeArea';
+import { getBottomInset, getStatusBarInset } from '../lib/safeArea';
 import { compressBottlePhoto, CompressedPhoto } from '../lib/wineVision';
 import { findMentionedLogs } from '../lib/corkyBottleMatch';
 import {
@@ -438,7 +438,7 @@ export function CorkyChatDrawer({
       transparent
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, { paddingTop: getTopInset() + 12 }]}>
+      <View style={[styles.backdrop, { paddingTop: getStatusBarInset() + 12 }]}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}

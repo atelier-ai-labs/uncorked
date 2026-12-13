@@ -19,7 +19,7 @@ import {
 import { Session } from '@supabase/supabase-js';
 import brandMark from './assets/brand-mark.png';
 import { supabase } from './src/lib/supabase';
-import { getBottomInset, getTopInset } from './src/lib/safeArea';
+import { getBottomInset, getStatusBarInset } from './src/lib/safeArea';
 import { getDrinkingWindowStatus } from './src/lib/drinkingWindow';
 import {
   clearSignedPhotoUrlCache,
@@ -687,7 +687,7 @@ export default function App() {
   const activeError = mutationError || (logs.length > 0 ? fetchError : null);
 
   return (
-    <SafeAreaView style={[styles.container, { paddingTop: getTopInset() }]}>
+    <SafeAreaView style={[styles.container, { paddingTop: getStatusBarInset() }]}>
       <StatusBar barStyle="light-content" />
 
       {/* Top Header */}

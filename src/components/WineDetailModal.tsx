@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { supabase } from '../lib/supabase';
-import { getBottomInset, getTopInset } from '../lib/safeArea';
+import { getBottomInset, getStatusBarInset } from '../lib/safeArea';
 import { WineLog, WineLogStatus } from '../types/database';
 import { FlavorTagPicker } from './FlavorTagPicker';
 import { StarRatingInput } from './StarRatingInput';
@@ -247,7 +247,7 @@ export function WineDetailModal({
                 styles.header,
                 {
                   paddingTop:
-                    Platform.OS === 'android' ? getTopInset() + 12 : 18,
+                    Platform.OS === 'android' ? getStatusBarInset() + 12 : 18,
                 },
               ]}
             >

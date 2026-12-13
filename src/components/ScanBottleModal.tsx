@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { getBottomInset, getTopInset } from '../lib/safeArea';
+import { getBottomInset, getStatusBarInset } from '../lib/safeArea';
 import {
   analyzeWineLabel,
   compressBottlePhoto,
@@ -385,7 +385,7 @@ export function ScanBottleModal({
               styles.header,
               {
                 paddingTop:
-                  Platform.OS === 'android' ? getTopInset() + 12 : 18,
+                  Platform.OS === 'android' ? getStatusBarInset() + 12 : 18,
               },
             ]}
           >

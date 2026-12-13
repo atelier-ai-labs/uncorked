@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import brandMark from '../../assets/brand-mark.png';
 import { supabase } from '../lib/supabase';
-import { getBottomInset, getTopInset } from '../lib/safeArea';
+import { getBottomInset, getStatusBarInset } from '../lib/safeArea';
 
 function mapSignUpError(err: unknown): string {
   const msg = err instanceof Error ? err.message.toLowerCase() : '';
@@ -107,7 +107,7 @@ export function AuthScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: getTopInset() + 24,
+            paddingTop: getStatusBarInset() + 24,
             paddingBottom: getBottomInset() + 24,
           },
         ]}

@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { getBottomInset, getTopInset } from '../lib/safeArea';
+import { getBottomInset, getStatusBarInset } from '../lib/safeArea';
 import { computePalateStats, CountEntry, MIN_BOTTLES_FOR_PALATE } from '../lib/palate';
 import { WineLog } from '../types/database';
 
@@ -131,7 +131,7 @@ export function PalateModal({ visible, logs, onClose }: PalateModalProps) {
       onRequestClose={onClose}
     >
       <SafeAreaView style={styles.safeArea}>
-        <View style={[styles.header, { paddingTop: getTopInset() + 8 }]}>
+        <View style={[styles.header, { paddingTop: getStatusBarInset() + 8 }]}>
           <Text style={styles.title}>👅 My Palate</Text>
           <Pressable onPress={onClose}>
             <Text style={styles.closeText}>Close</Text>

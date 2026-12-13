@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { getBottomInset, getTopInset } from '../lib/safeArea';
+import { getBottomInset, getStatusBarInset } from '../lib/safeArea';
 import { compressBottlePhoto, MenuPick, scanWineMenu } from '../lib/wineVision';
 
 interface ScanMenuModalProps {
@@ -77,7 +77,7 @@ export function ScanMenuModal({ visible, onClose }: ScanMenuModalProps) {
       onRequestClose={close}
     >
       <SafeAreaView style={styles.safeArea}>
-        <View style={[styles.header, { paddingTop: getTopInset() + 8 }]}>
+        <View style={[styles.header, { paddingTop: getStatusBarInset() + 8 }]}>
           <Text style={styles.title}>🍽️ Scan Wine List</Text>
           <Pressable onPress={close} disabled={scanning}>
             <Text style={styles.closeText}>Close</Text>
