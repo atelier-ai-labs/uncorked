@@ -5,7 +5,7 @@ import { Platform, StatusBar } from 'react-native';
  * (e.g. Pixel punch-hole camera & status bar) where `StatusBar.currentHeight`
  * may be 0 at module load time or underestimated inside Modals.
  */
-export function getTopInset(): number {
+export function getStatusBarInset(): number {
   if (Platform.OS === 'android') {
     return Math.max(StatusBar.currentHeight || 0, 48);
   }
