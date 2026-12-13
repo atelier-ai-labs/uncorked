@@ -8,7 +8,7 @@ export type DrinkingWindowStatus =
 export const ENTERING_YEARS = 1;
 
 /** Words that mean the window is already open and only its end year is given. */
-const ALREADY_OPEN = /\b(now|until|till|before|through|thru|to)\b/i;
+const ALREADY_OPEN = /\b(now|by|until|till|before|through|thru|to)\b/i;
 
 /** Parses free-text windows like "2024-2029", "2030–2040", "2026+" or "after 2028". */
 export function parseDrinkingWindow(
@@ -36,6 +36,6 @@ export function getDrinkingWindowStatus(
   if (year < win.start) {
     return win.start - year <= ENTERING_YEARS ? 'opening_soon' : 'aging';
   }
-  if (win.end != null && year >= win.end) return 'past';
+  if (win.end != null && year > win.end) return 'past';
   return 'in_window';
 }
