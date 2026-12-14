@@ -58,7 +58,7 @@ function Line({
 }
 
 function RadarChart({ data }: { data: CountEntry[] }) {
-  const max = Math.max(...data.map((d) => d.bottles));
+  const max = Math.max(...data.map((d) => d.count));
   const n = data.length;
   const point = (i: number, f: number) => {
     const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
@@ -83,8 +83,8 @@ function RadarChart({ data }: { data: CountEntry[] }) {
         );
       })}
       {data.map((d, i) => {
-        const p = point(i, d.bottles / max);
-        const q = point((i + 1) % n, data[(i + 1) % n].bottles / max);
+        const p = point(i, d.count / max);
+        const q = point((i + 1) % n, data[(i + 1) % n].count / max);
         return (
           <Line
             key={`d${i}`}
@@ -98,7 +98,7 @@ function RadarChart({ data }: { data: CountEntry[] }) {
         );
       })}
       {data.map((d, i) => {
-        const p = point(i, d.bottles / max);
+        const p = point(i, d.count / max);
         return <View key={`p${i}`} style={[styles.dot, { left: p.x - 4, top: p.y - 4 }]} />;
       })}
       {data.map((d, i) => {
@@ -111,7 +111,7 @@ function RadarChart({ data }: { data: CountEntry[] }) {
           >
             {d.label}
             {'\n'}
-            {d.bottles} {d.bottles === 1 ? 'bottle' : 'bottles'}
+            {d.count} {d.count === 1 ? 'bottle' : 'bottles'}
           </Text>
         );
       })}
@@ -121,7 +121,7 @@ function RadarChart({ data }: { data: CountEntry[] }) {
 
 export function PalateModal({ visible, logs, onClose }: PalateModalProps) {
   const stats = useMemo(() => computePalateStats(logs), [logs]);
-  const maxRegion = stats.topRegions[0]?.bottles ?? 1;
+  const maxRegion = stats.topRegions[0]?.count ?? 1;
 
   return (
     <Modal
@@ -162,11 +162,11 @@ export function PalateModal({ visible, logs, onClose }: PalateModalProps) {
                         <Text style={styles.barLabel} numberOfLines={1}>
                           {r.label}
                         </Text>
-                        <Text style={styles.hint}>{r.bottles}</Text>
+                        <Text style={styles.hint}>{r.count}</Text>
                       </View>
                       <View style={styles.barTrack}>
                         <View
-                          style={[styles.barFill, { width: `${(r.bottles / maxRegion) * 100}%` }]}
+                          style={[styles.barFill, { width: `${(r.count / maxRegion) * 100}%` }]}
                         />
                       </View>
                     </View>
