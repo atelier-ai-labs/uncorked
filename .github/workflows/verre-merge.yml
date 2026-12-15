@@ -4,8 +4,12 @@
 # Only Verre starts it (workflow_dispatch from its GitHub App), after the owner approved one merge in Slack.
 # There is no AI in this workflow. With the Verre Agent app's token it checks the pull request again and merges
 # exactly the commit the owner approved. It refuses if anything changed or looks wrong, and says why.
+#
+# update=1 (HQ-036 F16) merges nothing: it brings one of Verre's own agent PRs up to date with its base branch
+# (GitHub's "Update branch"), after a check failed only because the base was broken by something else at the
+# time. The new commit gets the usual checks, review and merge window. Same checks first, no AI either.
 name: Verre merge
-run-name: "Verre merge · PR #${{ inputs.pr }} · merge #${{ inputs.merge_id }}"
+run-name: "${{ inputs.update == '1' && format('Verre update · PR #{0}', inputs.pr) || format('Verre merge · PR #{0} · merge #{1}', inputs.pr, inputs.merge_id) }}"
 
 on:
   workflow_dispatch:
@@ -13,6 +17,7 @@ on:
       pr: { description: "Pull request number", required: true }
       head_sha: { description: "The commit the owner approved", required: true }
       merge_id: { description: "Verre's merge id", required: true }
+      update: { description: "1: update the PR from its base instead of merging", required: false, default: "" }
 
 permissions: {}   # the merge uses the Verre Agent app's token, not the built-in one
 
@@ -28,16 +33,18 @@ jobs:
       PR: ${{ inputs.pr }}
       HEAD_SHA: ${{ inputs.head_sha }}
       MERGE_ID: ${{ inputs.merge_id }}
+      UPDATE: ${{ inputs.update }}
     steps:
       - name: Check the inputs
         run: |
+          [[ -z "$UPDATE" || "$UPDATE" == 1 ]] || { echo "::error::update must be empty or 1"; exit 1; }
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::bad PR number"; exit 1; }
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad commit"; exit 1; }
           [[ "$MERGE_ID" =~ ^[0-9]+$ ]] || { echo "::error::bad merge id"; exit 1; }
 
       - name: Token (Verre Agent app)
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
           client-id: ${{ vars.VERRE_AGENT_CLIENT_ID }}
           private-key: ${{ secrets.VERRE_AGENT_APP_KEY }}
@@ -59,6 +66,14 @@ jobs:
           [ "$(jq -r .state <<<"$pr")" = OPEN ] || stop "PR #$PR isn't open."
           [ "$(jq -r .isDraft <<<"$pr")" = false ] || stop "PR #$PR is a draft."
           [ "$(jq -r .headRefOid <<<"$pr")" = "$HEAD_SHA" ] || stop "PR #$PR has new commits since it was approved."
+          head="$(jq -r .headRefName <<<"$pr")"
+          if [ "$UPDATE" = 1 ]; then   # bring it up to date with its base; merges nothing
+            [[ "$head" == agent/* ]] || stop "PR #$PR isn't one of Verre's agent PRs, so it isn't hers to update."
+            gh api -X PUT "repos/$GH_REPO/pulls/$PR/update-branch" -f expected_head_sha="$HEAD_SHA" >/dev/null \
+              || stop "GitHub refused to update PR #$PR from $(jq -r .baseRefName <<<"$pr") (see the log above)."
+            echo "Updated PR #$PR from $(jq -r .baseRefName <<<"$pr") for Verre." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           [ "$(jq -r .mergeable <<<"$pr")" = MERGEABLE ] || stop "PR #$PR has merge conflicts (or GitHub can't tell yet)."
           if jq -r '.files[].path' <<<"$pr" | grep -q '^\.github/workflows/'; then
             stop "PR #$PR changes workflow files; merge that one yourself on GitHub."
@@ -69,7 +84,6 @@ jobs:
                   ((.status // "COMPLETED") != "COMPLETED") or ($c == "PENDING"))] | length' <<<"$pr")"
           [ "$bad" = 0 ] || stop "PR #$PR has $bad check(s) failing or still running."
 
-          head="$(jq -r .headRefName <<<"$pr")"
           del=""; [[ "$head" == agent/* ]] && del="--delete-branch"   # tidy up agents' branches only
           for how in --squash --merge --rebase; do        # whichever this repository allows
             if gh pr merge "$PR" $how --match-head-commit "$HEAD_SHA" $del; then

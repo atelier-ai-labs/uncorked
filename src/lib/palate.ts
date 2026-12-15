@@ -8,6 +8,7 @@ export const MIN_VALUE_RATING = 3.5;
 
 export interface CountEntry {
   label: string;
+  /** How many logged bottles carry this label. */
   count: number;
 }
 

@@ -4,6 +4,7 @@ import {
   AppState,
   FlatList,
   Image,
+  Linking,
   ListRenderItemInfo,
   Platform,
   Pressable,
@@ -143,7 +144,7 @@ const BottleCard = memo(function BottleCard({
             const label =
               st === 'in_window'
                 ? '✅ Ready'
-                : st === 'entering'
+                : st === 'opening_soon'
                   ? '🔜 Soon'
                   : st === 'aging'
                     ? '⏳ Aging'
@@ -233,9 +234,34 @@ const BottleCard = memo(function BottleCard({
   );
 });
 
+function parseAuthCallbackParams(url: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  const parseSegment = (segment: string) => {
+    for (const pair of segment.split('&')) {
+      if (!pair) continue;
+      const eqIdx = pair.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = decodeURIComponent(pair.slice(0, eqIdx));
+      const value = decodeURIComponent(pair.slice(eqIdx + 1).replace(/\+/g, ' '));
+      params[key] = value;
+    }
+  };
+  const hashIdx = url.indexOf('#');
+  const queryIdx = url.indexOf('?');
+  if (queryIdx !== -1) {
+    const queryEnd = hashIdx !== -1 && hashIdx > queryIdx ? hashIdx : url.length;
+    parseSegment(url.slice(queryIdx + 1, queryEnd));
+  }
+  if (hashIdx !== -1) {
+    parseSegment(url.slice(hashIdx + 1));
+  }
+  return params;
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   const [logs, setLogs] = useState<WineLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -305,18 +331,55 @@ export default function App() {
       }
     };
 
+    const handleAuthUrl = async (url: string | null | undefined) => {
+      if (!url) return;
+      const params = parseAuthCallbackParams(url);
+      const isRecoveryLink =
+        params.type === 'recovery' || url.toLowerCase().includes('reset-password');
+
+      try {
+        if (params.access_token && params.refresh_token) {
+          const { error } = await supabase.auth.setSession({
+            access_token: params.access_token,
+            refresh_token: params.refresh_token,
+          });
+          if (!error && active && isRecoveryLink) {
+            setPasswordRecovery(true);
+          }
+        } else if (params.code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(params.code);
+          if (!error && active && isRecoveryLink) {
+            setPasswordRecovery(true);
+          }
+        }
+      } catch {
+        // Ignore malformed or expired callback links; AuthScreen remains usable.
+      }
+    };
+
     loadSession();
+    Linking.getInitialURL().then(handleAuthUrl).catch(() => {});
+
+    const urlSub = Linking.addEventListener('url', ({ url }) => {
+      handleAuthUrl(url);
+    });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
       setSession(nextSession);
       setAuthLoading(false);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setPasswordRecovery(false);
+      }
     });
 
     return () => {
       active = false;
+      urlSub.remove();
       subscription.unsubscribe();
     };
   }, []);
@@ -529,7 +592,7 @@ export default function App() {
     logs.forEach((l) => {
       if (getEffectiveStatus(l) !== 'cellar') return;
       const st = getDrinkingWindowStatus(l.wines?.drinking_window);
-      if (st === 'in_window' || st === 'entering') ready.push(l);
+      if (st === 'in_window' || st === 'opening_soon') ready.push(l);
       else if (st === 'aging') aging.push(l);
     });
     return { ready, aging };
@@ -540,7 +603,7 @@ export default function App() {
       <Text style={styles.windowRow} numberOfLines={1}>
         {l.wines?.vintage ? `${l.wines.vintage} ` : ''}
         {l.wines?.producer} {l.wines?.name} · {l.wines?.drinking_window}
-        {getDrinkingWindowStatus(l.wines?.drinking_window) === 'entering'
+        {getDrinkingWindowStatus(l.wines?.drinking_window) === 'opening_soon'
           ? ' (opening soon)'
           : ''}
       </Text>
@@ -675,11 +738,15 @@ export default function App() {
     );
   }
 
-  if (!session) {
+  if (!session || passwordRecovery) {
     return (
       <>
         <StatusBar barStyle="light-content" />
-        <AuthScreen />
+        <AuthScreen
+          isRecoveryMode={passwordRecovery}
+          onEnterRecoveryMode={() => setPasswordRecovery(true)}
+          onRecoveryComplete={() => setPasswordRecovery(false)}
+        />
       </>
     );
   }
