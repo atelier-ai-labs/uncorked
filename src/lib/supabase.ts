@@ -22,5 +22,8 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseKey, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    // PKCE: email links carry a one-time code that only this install can redeem (it holds the matching
+    // verifier), never a session token another app could intercept or a crafted link could plant.
+    flowType: 'pkce',
   },
 });

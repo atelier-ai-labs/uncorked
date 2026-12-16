@@ -334,23 +334,16 @@ export default function App() {
     const handleAuthUrl = async (url: string | null | undefined) => {
       if (!url) return;
       const params = parseAuthCallbackParams(url);
-      const isRecoveryLink =
-        params.type === 'recovery' || url.toLowerCase().includes('reset-password');
-
+      // Only a PKCE code is accepted: it is useless without the verifier this install stored when it asked
+      // for the email. Raw access/refresh tokens in a link are ignored, so a crafted `uncorked://` link
+      // can't sign anyone into another account.
+      if (!params.code) return;
+      const path = url.split(/[?#]/)[0].toLowerCase();
+      const isRecoveryLink = params.type === 'recovery' || path.endsWith('reset-password');
       try {
-        if (params.access_token && params.refresh_token) {
-          const { error } = await supabase.auth.setSession({
-            access_token: params.access_token,
-            refresh_token: params.refresh_token,
-          });
-          if (!error && active && isRecoveryLink) {
-            setPasswordRecovery(true);
-          }
-        } else if (params.code) {
-          const { error } = await supabase.auth.exchangeCodeForSession(params.code);
-          if (!error && active && isRecoveryLink) {
-            setPasswordRecovery(true);
-          }
+        const { error } = await supabase.auth.exchangeCodeForSession(params.code);
+        if (!error && active && isRecoveryLink) {
+          setPasswordRecovery(true);
         }
       } catch {
         // Ignore malformed or expired callback links; AuthScreen remains usable.
