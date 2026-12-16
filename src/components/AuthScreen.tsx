@@ -151,7 +151,7 @@ export function AuthScreen({
           );
           if (error) throw error;
           setMessage({
-            text: 'Check your email for a password reset link (or enter the reset code below).',
+            text: 'Check your email for a reset link and open it on this device, or enter the reset code below.',
             isError: false,
           });
           setShowCodeEntry(true);
